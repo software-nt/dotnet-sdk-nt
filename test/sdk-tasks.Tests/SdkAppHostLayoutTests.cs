@@ -545,6 +545,8 @@ public sealed class CreateAppHost : Microsoft.Build.Utilities.Task
     public string IntermediateAssembly { get; set; } = string.Empty;
 
     public bool EnableMacOSCodeSign { get; set; }
+    public ITaskItem[] DotNetSearchLocations { get; set; } = [];
+    public string AppRelativeDotNet { get; set; } = "";
 
     public override bool Execute()
     {
@@ -560,6 +562,16 @@ public sealed class CreateAppHost : Microsoft.Build.Utilities.Task
             return false;
         }
 
+        byte[] template = File.ReadAllBytes(AppHostSourcePath);
+        if (template.Length > 0x80 && template[0] == 'M' && template[1] == 'Z')
+        {
+            // Preserve the synthetic PE for composition validation; record binding in
+            // its unused DOS stub so tests can inspect arguments and regeneration.
+            byte[] binding = System.Text.Encoding.ASCII.GetBytes($"{AppBinaryName}|{AppRelativeDotNet}|{Guid.NewGuid():N}");
+            binding.CopyTo(template, 0x40);
+            File.WriteAllBytes(AppHostDestinationPath, template);
+            return true;
+        }
         string signature = EnableMacOSCodeSign ? "|ad-hoc-signed" : string.Empty;
         File.WriteAllText(AppHostDestinationPath, $"{AppBinaryName}|resources={File.ReadAllText(IntermediateAssembly)}|{Guid.NewGuid():N}{signature}");
         return true;

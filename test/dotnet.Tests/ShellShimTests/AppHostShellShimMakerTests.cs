@@ -33,6 +33,58 @@ namespace Microsoft.DotNet.ShellShim.Tests
             a.Should().NotThrow("It should skip copying PE bits without throw");
         }
 
+        [TestMethod]
+        [OSCondition(OperatingSystems.Windows)]
+        [DataRow("absent")]
+        [DataRow("new")]
+        [DataRow("same")]
+        [DataRow("conflict")]
+        public void LegacyStartupHelperIsCopiedOrValidatedWithoutOverwritingSharedFiles(string state)
+        {
+            string root = TestAssetsManager.CreateTestDirectory(identifier: state).Path;
+            string template = Path.Combine(root, "template");
+            string shims = Path.Combine(root, "shims");
+            Directory.CreateDirectory(template);
+            Directory.CreateDirectory(shims);
+            File.Copy(Path.Combine(SdkTestContext.Current.ToolsetUnderTest.SdkFolderUnderTest, "AppHostTemplate", "apphost.exe"), Path.Combine(template, "apphost.exe"));
+            byte[] expected = [1, 2, 3, 4];
+            string destination = Path.Combine(shims, "win95_xmm.dll");
+            if (state != "absent")
+            {
+                File.WriteAllBytes(Path.Combine(template, "win95_xmm.dll"), expected);
+            }
+            if (state is "same" or "conflict")
+            {
+                File.WriteAllBytes(destination, state == "same" ? expected : [5, 6, 7]);
+            }
+            DateTime timestamp = File.GetLastWriteTimeUtc(destination);
+            var maker = new AppHostShellShimMaker(template);
+            Action create = () => maker.CreateApphostShellShim(
+                new FilePath(Path.GetFullPath(Path.Combine("WpfBinaryTestAssets", "testwpf.dll"))),
+                new FilePath(Path.Combine(shims, "tool.exe")), TestContext.CancellationToken);
+            if (state == "conflict")
+            {
+                create.Should().Throw<IOException>();
+                File.ReadAllBytes(destination).Should().Equal([5, 6, 7]);
+            }
+            else
+            {
+                create.Should().NotThrow();
+                if (state == "absent")
+                {
+                    File.Exists(destination).Should().BeFalse();
+                }
+                else
+                {
+                    File.ReadAllBytes(destination).Should().Equal(expected);
+                }
+            }
+            if (state is "same" or "conflict")
+            {
+                File.GetLastWriteTimeUtc(destination).Should().Be(timestamp);
+            }
+        }
+
         private string CreateApphostAndReturnShimPath()
         {
             var tempDirectory = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());

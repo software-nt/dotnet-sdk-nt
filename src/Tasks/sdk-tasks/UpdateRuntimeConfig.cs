@@ -17,6 +17,8 @@ namespace Microsoft.DotNet.Build.Tasks
 
         public ITaskItem[] DestinationPaths { get; set; }
 
+        public ITaskItem[] HostConfigurationOptions { get; set; }
+
         [Required]
         public string MicrosoftNetCoreAppVersion { get; set; }
 
@@ -56,6 +58,27 @@ namespace Microsoft.DotNet.Build.Tasks
             else if (framework != null)
             {
                 UpdateFramework(framework);
+            }
+
+            if (HostConfigurationOptions is { Length: > 0 })
+            {
+                if (config["runtimeOptions"] is not JsonObject runtimeOptions)
+                {
+                    runtimeOptions = new JsonObject();
+                    config["runtimeOptions"] = runtimeOptions;
+                }
+                if (runtimeOptions["configProperties"] is not JsonObject properties)
+                {
+                    properties = new JsonObject();
+                    runtimeOptions["configProperties"] = properties;
+                }
+                foreach (ITaskItem option in HostConfigurationOptions)
+                {
+                    string value = option.GetMetadata("Value");
+                    properties[option.ItemSpec] = bool.TryParse(value, out bool boolean) ? JsonValue.Create(boolean)
+                        : int.TryParse(value, out int integer) ? JsonValue.Create(integer)
+                        : JsonValue.Create(value);
+                }
             }
 
             PublishMutationUtilities.WriteFileIfDifferent(destination, config.ToJsonString(s_writeOptions));

@@ -1,0 +1,40 @@
+<Project>
+
+  <Import Project="$(LegacyWindowsSdkComponentsFile)" Condition="'$(LegacyWindowsSdkComponentsFile)' != ''" />
+
+  <!-- This private SDK profile configures managed tools only. It requires separately
+       built legacy runtime, host, MSBuild and Roslyn components. -->
+  <PropertyGroup Condition="'$(LegacyWindowsHost)' != ''">
+    <!-- The shipping NativeAOT CLI library has not been qualified for this profile. -->
+    <_ShouldPublishDotnetAot Condition="'$(_ShouldPublishDotnetAot)' == ''">false</_ShouldPublishDotnetAot>
+  </PropertyGroup>
+
+  <ItemGroup Condition="('$(LegacyWindowsHost)' == 'win_nt4' or '$(LegacyWindowsHost)' == 'win_nt5' or '$(LegacyWindowsHost)' == 'win_95')">
+    <_LegacyWindowsRuntimeOption Include="System.Runtime.UseLegacyWindowsCompatibility" Value="true" />
+    <_LegacyWindowsRuntimeOption Include="System.Globalization.PredefinedCulturesOnly" Value="false" />
+    <_LegacyWindowsRuntimeOption Include="Microsoft.Build.EnableLegacyWindows" Value="true" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(LegacyWindowsHost)' == 'win_95'">
+    <_LegacyWindowsRuntimeOption Include="System.Diagnostics.Process.UseToolhelpSnapshot" Value="true" />
+    <_LegacyWindowsRuntimeOption Include="System.Threading.ThreadPool.UseWindowsThreadPool" Value="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Generate source configs with the same settings as the finalization task, so
+         warm builds never overwrite finalized JSON with an unconfigured input. -->
+    <RuntimeHostConfigurationOption Include="@(_LegacyWindowsRuntimeOption)" />
+  </ItemGroup>
+
+  <Target Name="_ValidateLegacyWindowsSdk"
+          BeforeTargets="PrepareForBuild;GenerateSdkLayout;RetargetTools"
+          Condition="'$(LegacyWindowsHost)' != '' or '$(LegacyWindowsSdkComponentsFile)' != ''">
+    <Error Condition="('$(LegacyWindowsHost)' != 'win_nt4' and '$(LegacyWindowsHost)' != 'win_nt5' and '$(LegacyWindowsHost)' != 'win_95') or '$(TargetOS)' != 'windows' or '$(TargetArchitecture)' != 'x86'"
+           Text="The SDK LegacyWindowsHost profile currently requires win_nt4, win_nt5 or win_95, TargetOS=windows and TargetArchitecture=x86." />
+    <Error Condition="'@(LegacyWindowsApplicationTarget)' != '' and '$(LegacyWindowsRuntimePackArchive)' == ''"
+           Text="Additional application targets require LegacyWindowsRuntimePackArchive for the SDK host profile." />
+    <Error Condition="'$(_ShouldPublishDotnetAot)' != 'false'"
+           Text="The SDK LegacyWindowsHost profile requires _ShouldPublishDotnetAot=false." />
+  </Target>
+
+</Project>

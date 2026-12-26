@@ -1,6 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using FakeItEasy;
@@ -688,6 +689,61 @@ namespace Microsoft.TemplateEngine.Orchestrator.RunnableProjects.UnitTests
             (LogLevel, string Message) warningMessage = Assert.ContainsSingle(loggedMessages.Where(lm => lm.Level == LogLevel.Warning));
             Assert.AreEqual("Failed to evaluate bind symbol 'env2', it will be skipped.", warningMessage.Message);
             Assert.Contains("Failed to evaluate bind symbol 'env1', the returned value is null. The default value 'envDefault' is used instead.", loggedMessages.Select(lm => lm.Message));
+        }
+
+        [TestMethod]
+        [DataRow(null, "windows")]
+        [DataRow("Windows_NT", "windows")]
+        [DataRow("CustomOS", "custom")]
+        [DataRow("", "custom")]
+        public async Task CreateAsyncTest_ImplicitOsBindingUsesWindowsDefault(string? osValue, string expectedContent)
+        {
+            JsonObject templateConfig = JsonNode.Parse("""
+                {
+                  "identity": "test.template",
+                  "symbols": {
+                    "platform": {
+                      "type": "generated",
+                      "generator": "switch",
+                      "replaces": "%PLATFORM%",
+                      "parameters": {
+                        "cases": [
+                          { "condition": "(OS == \"Windows_NT\")", "value": "windows" },
+                          { "condition": "true", "value": "custom" }
+                        ]
+                      }
+                    }
+                  }
+                }
+                """)!.AsObject();
+            TemplateConfigModel configModel = TemplateConfigModel.FromJObject(templateConfig);
+            if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            {
+                Assert.IsEmpty(configModel.Symbols.Where(symbol => symbol.Name == "OS"));
+                return;
+            }
+
+            IEnvironment environment = A.Fake<IEnvironment>(options => options.Wrapping(new DefaultEnvironment()));
+            A.CallTo(() => environment.GetEnvironmentVariable("OS")).Returns(osValue);
+            List<(LogLevel Level, string Message)> loggedMessages = new();
+            InMemoryLoggerProvider loggerProvider = new(loggedMessages);
+            IEngineEnvironmentSettings settings = s_environmentSettingsHelper.CreateEnvironment(
+                hostIdentifier: "TestHost", virtualize: true, environment: environment, addLoggerProviders: new[] { loggerProvider });
+            string sourceBasePath = settings.GetTempVirtualizedPath();
+            string targetDir = settings.GetTempVirtualizedPath();
+            TestFileSystemUtils.WriteTemplateSource(settings, sourceBasePath, new Dictionary<string, string?>
+            {
+                { TestFileSystemUtils.DefaultConfigRelativePath, templateConfig.ToJsonString() },
+                { "sourceFile", "%PLATFORM%" }
+            });
+            using IMountPoint sourceMountPoint = settings.MountPath(sourceBasePath);
+            using RunnableProjectConfig runnableConfig = new(settings, new RunnableProjectGenerator(), configModel, sourceMountPoint.Root);
+            ParameterSetData parametersData = new(runnableConfig);
+
+            await RunnableProjectGenerator.CreateAsync(settings, runnableConfig, sourceMountPoint.DirectoryInfo("/")!, parametersData, targetDir, CancellationToken.None);
+
+            Assert.AreEqual(expectedContent, settings.Host.FileSystem.ReadAllText(Path.Combine(targetDir, "sourceFile")));
+            Assert.IsEmpty(loggedMessages.Where(message => message.Level >= LogLevel.Warning), string.Join(Environment.NewLine, loggedMessages));
         }
 
         private static IEnvironment CreateEnvironment(string variableName, string variableValue)

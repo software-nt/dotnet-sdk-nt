@@ -30,6 +30,38 @@ namespace Microsoft.NET.Build.Tests
         }
 
         [TestMethod]
+        public void RuntimeConfig_changes_when_resolved_framework_version_changes()
+        {
+            var testAsset = TestAssetsManager
+                .CopyTestAsset("HelloWorld")
+                .WithSource()
+                .WithTargetFramework(ToolsetInfo.CurrentTargetFramework)
+                .WithProjectChanges(project => project.Root!.Add(
+                    new System.Xml.Linq.XElement("Target", new System.Xml.Linq.XAttribute("Name", "SetTestRuntimeFrameworkVersion"),
+                        new System.Xml.Linq.XAttribute("BeforeTargets", "_GenerateRuntimeConfigurationFilesInputCache"),
+                        new System.Xml.Linq.XElement("ItemGroup", new System.Xml.Linq.XElement("RuntimeFramework",
+                            new System.Xml.Linq.XAttribute("Update", "Microsoft.NETCore.App"),
+                            new System.Xml.Linq.XAttribute("Version", "$(TestRuntimeFrameworkVersion)"))))));
+            var build = new BuildCommand(testAsset);
+            string config = Path.Combine(build.GetOutputDirectory(ToolsetInfo.CurrentTargetFramework).FullName, "HelloWorld.runtimeconfig.json");
+
+            string band = NuGet.Frameworks.NuGetFramework.ParseFolder(ToolsetInfo.CurrentTargetFramework).Version.ToString(2);
+            build.Execute("/p:TestRuntimeFrameworkVersion=" + band + ".123").Should().Pass();
+            using (var first = System.Text.Json.JsonDocument.Parse(File.ReadAllText(config)))
+            {
+                first.RootElement.GetProperty("runtimeOptions").GetProperty("framework").GetProperty("version").GetString().Should().Be(band + ".123");
+            }
+            build.Execute("/p:TestRuntimeFrameworkVersion=" + band + ".124").Should().Pass();
+            using (var second = System.Text.Json.JsonDocument.Parse(File.ReadAllText(config)))
+            {
+                second.RootElement.GetProperty("runtimeOptions").GetProperty("framework").GetProperty("version").GetString().Should().Be(band + ".124");
+            }
+            DateTime timestamp = File.GetLastWriteTimeUtc(config);
+            build.Execute("/p:TestRuntimeFrameworkVersion=" + band + ".124").Should().Pass();
+            File.GetLastWriteTimeUtc(config).Should().Be(timestamp);
+        }
+
+        [TestMethod]
         public void RuntimeConfigInputCache_changes_when_GenerateProbingPathsToRuntimeConfigDevFile_changes()
         {
             var testAsset = TestAssetsManager

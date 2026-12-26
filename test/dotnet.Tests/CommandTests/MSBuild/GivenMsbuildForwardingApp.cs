@@ -196,6 +196,38 @@ namespace Microsoft.DotNet.Cli.MSBuild.Tests
 
         [TestMethod]
         [ResourceLock(WellKnownResources.EnvironmentVariables)]
+        [DataRow(1, null, "0", "-maxcpucount:1")]
+        [DataRow(1, "", "0", "-maxcpucount:1")]
+        [DataRow(1, "0", "0", "-maxcpucount:1")]
+        [DataRow(1, "1", "1", "-maxcpucount:1")]
+        [DataRow(2, null, "1", "-maxcpucount")]
+        [DataRow(2, "0", "0", "-maxcpucount")]
+        [DataRow(4, null, "1", "-maxcpucount")]
+        public void Win9xDefaultsToSerialMSBuildWithoutChangingExplicitSettings(int platform, string configured, string expected, string cpuArgument)
+        {
+            const string variable = "MSBUILDENABLEMULTITHREADED";
+            string original = Environment.GetEnvironmentVariable(variable);
+            try
+            {
+                Environment.SetEnvironmentVariable(variable, configured);
+                var app = new MSBuildForwardingAppWithoutLogging(
+                    MSBuildArgs.FromOtherArgs("-m:3", "-mt:false"),
+                    msbuildPath: "<msbuildpath>",
+                    forceOutOfProc: true,
+                    operatingSystem: new System.OperatingSystem((PlatformID)platform, new Version(4, 0)));
+
+                app.GetProcessStartInfo().Environment[variable].Should().Be(expected);
+                app.GetAllArguments().First().Should().Be(cpuArgument);
+                app.GetAllArguments().Should().ContainInOrder("-m:3", "-mt:false");
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable(variable, original);
+            }
+        }
+
+        [TestMethod]
+        [ResourceLock(WellKnownResources.EnvironmentVariables)]
         [DataRow(null, "0")]
         [DataRow("", "0")]
         [DataRow("0", "0")]

@@ -81,7 +81,7 @@ internal sealed class MSBuildForwardingAppWithoutLogging
 
     private readonly List<string> _msbuildRequiredParameters = ["-maxcpucount", $"--verbosity:{DefaultVerbosity}"];
 
-    public MSBuildForwardingAppWithoutLogging(MSBuildArgs msbuildArgs, string? msbuildPath = null, bool forceOutOfProc = false)
+    public MSBuildForwardingAppWithoutLogging(MSBuildArgs msbuildArgs, string? msbuildPath = null, bool forceOutOfProc = false, System.OperatingSystem? operatingSystem = null)
     {
         string defaultMSBuildPath = GetMSBuildExePath();
         _msbuildArgs = msbuildArgs;
@@ -99,7 +99,15 @@ internal sealed class MSBuildForwardingAppWithoutLogging
 
         MSBuildPath = msbuildPath ?? defaultMSBuildPath;
 
-        AddMSBuildDefaultEnvironmentVariables(_msbuildEnvironmentVariables);
+        bool isWin9x = (operatingSystem ?? Environment.OSVersion).Platform == PlatformID.Win32Windows;
+        if (isWin9x)
+        {
+            // Win95/98 cannot provide the NT identities and pipe servers needed
+            // by worker nodes or isolated tasks. Default to serial in-process builds.
+            _msbuildRequiredParameters[0] = "-maxcpucount:1";
+        }
+
+        AddMSBuildDefaultEnvironmentVariables(_msbuildEnvironmentVariables, isWin9x);
 
         // If DOTNET_CLI_RUN_MSBUILD_OUTOFPROC is set, the caller requires it (e.g. the AOT CLI, which
         // cannot host MSBuild in-process), or we're asked to execute a non-default binary, call MSBuild out-of-proc.
@@ -272,7 +280,7 @@ internal sealed class MSBuildForwardingAppWithoutLogging
         return SetEnvironmentVariables(environmentVariables);
     }
 
-    private static void AddMSBuildDefaultEnvironmentVariables(Dictionary<string, string?> environmentVariables)
+    private static void AddMSBuildDefaultEnvironmentVariables(Dictionary<string, string?> environmentVariables, bool isWin9x)
     {
         // The MSBuild server is enabled by default. Set MSBUILDUSESERVER based on DOTNET_CLI_USE_MSBUILD_SERVER,
         // unless the user has already set MSBUILDUSESERVER themselves - in which case we leave their value untouched.
@@ -288,7 +296,7 @@ internal sealed class MSBuildForwardingAppWithoutLogging
         // Use the environment variable rather than a switch so response files and command-line switches can override the default.
         if (string.IsNullOrEmpty(Env.GetEnvironmentVariable("MSBUILDENABLEMULTITHREADED")))
         {
-            environmentVariables["MSBUILDENABLEMULTITHREADED"] = "1";
+            environmentVariables["MSBUILDENABLEMULTITHREADED"] = isWin9x ? "0" : "1";
         }
     }
 

@@ -127,7 +127,8 @@ check, **not** a cryptographic signature check.
 - Subclasses pass `VerifySignatures` to `WorkloadInstallerFactory.GetWorkloadInstaller(verifyMsiSignature:)`
 
 ### 2. `WorkloadInfoHelper` (list/info display)
-- Delegates to `ShouldVerifySignatures()` for MSI verification default
+- Reads installation records without constructing an installer or checking host signatures
+- Lazily constructs the installer if requested, preserving `ShouldVerifySignatures()` as the MSI verification default
 - Does not typically perform installations
 
 ### 3. `WorkloadIntegrityChecker.RunFirstUseCheck()`

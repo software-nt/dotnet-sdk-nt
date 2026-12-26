@@ -362,6 +362,9 @@
     <ReplaceFilesWithSymbolicLinks Directory="$(RedistInstallerLayoutPath)/packs/Microsoft.AspNetCore.App.Runtime.$(SharedFrameworkRid)/$(MicrosoftAspNetCoreAppRuntimePackageVersion)" LinkToFilesFrom="$(RedistInstallerLayoutPath)/shared/Microsoft.AspNetCore.App/$(MicrosoftAspNetCoreAppRuntimePackageVersion)" />
   </Target>
 
+  <PropertyGroup Condition="'$(LegacyWindowsSdkComponentsFile)' != ''">
+    <_LegacyWindowsSdkLayoutTargets>GenerateLegacyWindowsSdkLayout;GenerateLegacyWindowsSdkArchive</_LegacyWindowsSdkLayoutTargets>
+  </PropertyGroup>
   <!-- Anything that goes outside of the sdk/$(Version) directory. -->
   <Target Name="GenerateInstallerLayout"
           DependsOnTargets="GenerateSdkLayout;
@@ -373,7 +376,8 @@
                             LayoutWorkloadUserLocalMarker;
                             LayoutDnxShim;
                             CrossgenLayout;
-                            ReplaceBundledRuntimePackFilesWithSymbolicLinks"
+                            ReplaceBundledRuntimePackFilesWithSymbolicLinks;
+                            $(_LegacyWindowsSdkLayoutTargets)"
           AfterTargets="AfterBuild">
     <PropertyGroup>
       <!-- Use hard links on Windows, symbolic links on non-Windows -->

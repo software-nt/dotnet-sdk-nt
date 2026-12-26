@@ -1,0 +1,208 @@
+<Project>
+  <!-- Application targeting is independent of the SDK's own tool-host profile.
+       Resolve late enough to honor properties in the user's project. -->
+  <PropertyGroup>
+    <_LegacyWindowsSdkSelectedRuntimePackVersion>$(_LegacyWindowsSdkRuntimePackVersion)</_LegacyWindowsSdkSelectedRuntimePackVersion>
+  </PropertyGroup>
+
+  <Target Name="_ResolveLegacyWindowsApplicationTarget" BeforeTargets="ProcessFrameworkReferences"
+          Condition="'$(TargetFrameworkIdentifier)' == '.NETCoreApp' and '$(PublishAot)' != 'true'">
+    <PropertyGroup>
+      <_LegacyWindowsApplicationRid>$(RuntimeIdentifier)</_LegacyWindowsApplicationRid>
+      <_LegacyWindowsApplicationRid Condition="'$(_LegacyWindowsApplicationRid)' == ''">$(AppHostRuntimeIdentifier)</_LegacyWindowsApplicationRid>
+      <_LegacyWindowsApplicationRid Condition="'$(_LegacyWindowsApplicationRid)' == ''">$(NETCoreSdkRuntimeIdentifier)</_LegacyWindowsApplicationRid>
+      <_LegacyWindowsApplicationTarget>$(LegacyWindowsTarget)</_LegacyWindowsApplicationTarget>
+      <_LegacyWindowsApplicationTarget Condition="'$(_LegacyWindowsApplicationTarget)' == '' and '$(_TargetFrameworkVersionWithoutV)' == '$(BundledNETCoreAppTargetFrameworkVersion)' and '$(_LegacyWindowsApplicationRid)' == 'win-x86'">$(_LegacyWindowsSdkHost)</_LegacyWindowsApplicationTarget>
+      <_LegacyWindowsApplicationTarget>$(_LegacyWindowsApplicationTarget.ToLowerInvariant())</_LegacyWindowsApplicationTarget>
+    </PropertyGroup>
+    <Error Condition="'$(_LegacyWindowsApplicationTarget)' != '' and '$(_LegacyWindowsApplicationTarget)' != 'windows' and '$(_LegacyWindowsApplicationTarget)' != 'win_95' and '$(_LegacyWindowsApplicationTarget)' != 'win_nt4' and '$(_LegacyWindowsApplicationTarget)' != 'win_nt5' and '$(_LegacyWindowsApplicationTarget)' != 'win_nt6'"
+           Code="LEGACYSDK1003" Text="Unknown LegacyWindowsTarget '$(LegacyWindowsTarget)'. Choose win_95, win_nt4, win_nt5, win_nt6, or windows." />
+    <Error Condition="'$(_LegacyWindowsApplicationTarget)' != '' and '$(_LegacyWindowsApplicationTarget)' != 'windows' and ('$(_TargetFrameworkVersionWithoutV)' != '$(BundledNETCoreAppTargetFrameworkVersion)' or ('$(_LegacyWindowsApplicationRid)' != 'win-x86' and '$(_LegacyWindowsApplicationRid)' != 'win-x64'))"
+           Code="LEGACYSDK1003" Text="LegacyWindowsTarget requires the SDK's current .NET framework band and a Windows x86 or x64 runtime identifier." />
+    <Error Condition="('$(_LegacyWindowsApplicationTarget)' == 'win_95' or '$(_LegacyWindowsApplicationTarget)' == 'win_nt4') and '$(_LegacyWindowsApplicationRid)' != 'win-x86'"
+           Code="LEGACYSDK1003" Text="LegacyWindowsTarget=$(_LegacyWindowsApplicationTarget) requires win-x86. These operating systems have no x64 edition." />
+    <PropertyGroup>
+      <_LegacyWindowsSdkSelectedRuntimePackVersion Condition="('$(_LegacyWindowsApplicationTarget)' != '' and '$(_LegacyWindowsApplicationTarget)' != '$(_LegacyWindowsSdkHost)') or '$(_LegacyWindowsApplicationRid)' != 'win-x86'" />
+    </PropertyGroup>
+    <ItemGroup>
+      <_LegacyWindowsSelectedTargetPack Include="@(_LegacyWindowsSdkTargetPack)"
+          Condition="'%(_LegacyWindowsSdkTargetPack.Identity)' == '$(_LegacyWindowsApplicationTarget)' and '%(_LegacyWindowsSdkTargetPack.RuntimeIdentifier)' == '$(_LegacyWindowsApplicationRid)'" />
+    </ItemGroup>
+    <PropertyGroup Condition="'@(_LegacyWindowsSelectedTargetPack)' != ''">
+      <_LegacyWindowsSdkSelectedRuntimePackVersion>@(_LegacyWindowsSelectedTargetPack->'%(RuntimePackVersion)')</_LegacyWindowsSdkSelectedRuntimePackVersion>
+    </PropertyGroup>
+    <ItemGroup>
+      <_LegacyWindowsCustomRuntimePack Include="@(FrameworkReference)"
+          Condition="'%(FrameworkReference.Identity)' == 'Microsoft.NETCore.App' and '%(FrameworkReference.RuntimePackLabels)' != ''" />
+    </ItemGroup>
+    <Error Condition="'$(_LegacyWindowsApplicationTarget)' != '' and '$(_LegacyWindowsApplicationTarget)' != 'windows' and '$(_LegacyWindowsSdkSelectedRuntimePackVersion)' == '' and '$(RuntimeFrameworkVersion)' == '' and '@(_LegacyWindowsCustomRuntimePack)' == '' and ('$(SelfContained)' == 'true' or '$(PublishSingleFile)' == 'true')"
+           Code="LEGACYSDK1005" Text="This SDK does not contain a $(_LegacyWindowsApplicationTarget) runtime pack for $(_LegacyWindowsApplicationRid). Supply matching target components when composing the SDK." />
+  </Target>
+
+  <!-- Add these before the runtimeconfig input cache, so incremental builds
+       and publish see identical options. Explicit properties and items win.
+       The runtime chooses its old-OS fallbacks when compatibility is enabled;
+       do not force invariant culture or disable managed tracing on modern hosts. -->
+  <Target Name="_AddLegacyWindowsApplicationRuntimeOptions"
+          BeforeTargets="_GenerateRuntimeConfigurationFilesInputCache"
+          DependsOnTargets="_ResolveLegacyWindowsApplicationTarget"
+          Condition="'$(TargetFrameworkIdentifier)' == '.NETCoreApp' and '$(PublishAot)' != 'true' and '$(_LegacyWindowsApplicationTarget)' != '' and '$(_LegacyWindowsApplicationTarget)' != 'windows'">
+    <PropertyGroup>
+      <UseLegacyWindowsCompatibility Condition="'$(UseLegacyWindowsCompatibility)' == ''">true</UseLegacyWindowsCompatibility>
+      <PredefinedCulturesOnly Condition="'$(PredefinedCulturesOnly)' == ''">false</PredefinedCulturesOnly>
+      <UseToolhelpSnapshot Condition="'$(UseToolhelpSnapshot)' == '' and '$(_LegacyWindowsApplicationTarget)' == 'win_95'">true</UseToolhelpSnapshot>
+      <UseWindowsThreadPool Condition="'$(UseWindowsThreadPool)' == '' and '$(_LegacyWindowsApplicationTarget)' == 'win_95'">false</UseWindowsThreadPool>
+    </PropertyGroup>
+    <ItemGroup>
+      <RuntimeHostConfigurationOption Include="System.Runtime.UseLegacyWindowsCompatibility" Value="$(UseLegacyWindowsCompatibility)"
+                                      Exclude="@(RuntimeHostConfigurationOption)" />
+      <RuntimeHostConfigurationOption Include="System.Globalization.PredefinedCulturesOnly" Value="$(PredefinedCulturesOnly)"
+                                      Exclude="@(RuntimeHostConfigurationOption)" />
+      <RuntimeHostConfigurationOption Include="System.Diagnostics.Process.UseToolhelpSnapshot" Value="$(UseToolhelpSnapshot)"
+                                      Condition="'$(_LegacyWindowsApplicationTarget)' == 'win_95'" Exclude="@(RuntimeHostConfigurationOption)" />
+      <RuntimeHostConfigurationOption Include="System.Threading.ThreadPool.UseWindowsThreadPool" Value="$(UseWindowsThreadPool)"
+                                      Condition="'$(_LegacyWindowsApplicationTarget)' == 'win_95'" Exclude="@(RuntimeHostConfigurationOption)" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="_SelectLegacyWindowsApplicationHost" AfterTargets="ResolveFrameworkReferences"
+          BeforeTargets="_GetAppHostCreationConfiguration"
+          DependsOnTargets="_ResolveLegacyWindowsApplicationTarget"
+          Condition="'$(TargetFrameworkIdentifier)' == '.NETCoreApp' and '$(PublishAot)' != 'true' and '$(UseAppHost)' == 'true' and ('$(AppHostRuntimeIdentifier)' == 'win-x86' or '$(AppHostRuntimeIdentifier)' == 'win-x64')">
+    <!-- A custom apphost keeps its own resolution and packaging contract. -->
+    <PropertyGroup Condition="'$(_LegacyWindowsApplicationTarget)' != '' and '@(ResolvedAppHostPack)' != '' and '$(AppHostSourcePath)' == '@(ResolvedAppHostPack->'%(Path)')'">
+      <_LegacyWindowsSelectedAppHost>$([System.IO.Path]::Combine($([System.IO.Path]::GetDirectoryName('$(AppHostSourcePath)')), 'apphost.$(_LegacyWindowsApplicationTarget).exe'))</_LegacyWindowsSelectedAppHost>
+      <!-- Only the private x86 host pack requires aliases. A restored stock x64
+           pack already supplies the modern template under its ordinary name. -->
+      <_LegacyWindowsSelectedAppHost Condition="'$(_LegacyWindowsApplicationTarget)' == 'windows' and '$(AppHostRuntimeIdentifier)' == 'win-x64' and !Exists('$(_LegacyWindowsSelectedAppHost)')">$(AppHostSourcePath)</_LegacyWindowsSelectedAppHost>
+    </PropertyGroup>
+    <Error Condition="'$(_LegacyWindowsSelectedAppHost)' != '' and !Exists('$(_LegacyWindowsSelectedAppHost)')"
+           Code="LEGACYSDK1004" Text="This SDK does not contain a $(_LegacyWindowsApplicationTarget) apphost for $(_LegacyWindowsApplicationRid). Supply matching target components when composing the SDK." />
+    <PropertyGroup Condition="'$(_LegacyWindowsSelectedAppHost)' != ''">
+      <AppHostSourcePath>$(_LegacyWindowsSelectedAppHost)</AppHostSourcePath>
+    </PropertyGroup>
+  </Target>
+
+  <!-- _CreateAppHost compares timestamps, so changing between equally old
+       installed templates does not otherwise invalidate an existing launcher. -->
+  <Target Name="_PrepareLegacyWindowsApplicationHost"
+          BeforeTargets="_CreateAppHost"
+          Condition="'$(_LegacyWindowsSelectedAppHost)' != '' and '$(AppHostSourcePath)' == '$(_LegacyWindowsSelectedAppHost)' and '$(AppHostIntermediatePath)' != ''">
+    <PropertyGroup>
+      <_LegacyWindowsAppHostInputs>$([System.IO.Path]::Combine('$(IntermediateOutputPath)', 'LegacyWindowsAppHost.inputs'))</_LegacyWindowsAppHostInputs>
+    </PropertyGroup>
+    <ReadLinesFromFile File="$(_LegacyWindowsAppHostInputs)" Condition="Exists('$(_LegacyWindowsAppHostInputs)')">
+      <Output TaskParameter="Lines" ItemName="_LegacyWindowsPriorAppHost" />
+    </ReadLinesFromFile>
+    <Delete Files="$(AppHostIntermediatePath);$(AppHostForPublishIntermediatePath);$(SingleFileHostIntermediatePath)"
+            Condition="'@(_LegacyWindowsPriorAppHost)' != '$(AppHostSourcePath)'" />
+    <WriteLinesToFile File="$(_LegacyWindowsAppHostInputs)" Lines="$(AppHostSourcePath)"
+                      Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <FileWrites Include="$(_LegacyWindowsAppHostInputs)" />
+    </ItemGroup>
+  </Target>
+
+  <PropertyGroup Condition="'$(_LegacyWindowsSdkHost)' == 'win_95'">
+    <!-- Compiler servers require NT identities and named-pipe servers. Local
+         compiler processes remain usable in the Win95/98 SDK profile. -->
+    <UseSharedCompilation Condition="'$(UseSharedCompilation)' == ''">false</UseSharedCompilation>
+  </PropertyGroup>
+
+  <!-- Win95/98 apphosts import this native startup helper before CoreCLR starts.
+       Include it in ordinary framework-dependent build/publish output as well.
+       Self-contained output already gets the helper from the runtime pack. -->
+  <Target Name="_AddLegacyWindowsAppHostHelper" BeforeTargets="AssignTargetPaths"
+          DependsOnTargets="ResolveFrameworkReferences;_SelectLegacyWindowsApplicationHost"
+          Condition="('$(LegacyWindowsTarget)' == 'win_95' or ('$(LegacyWindowsTarget)' == '' and '$(_LegacyWindowsSdkHost)' == 'win_95')) and '$(UseAppHost)' == 'true' and '$(SelfContained)' != 'true' and '$(PublishAot)' != 'true' and '$(TargetFrameworkIdentifier)' == '.NETCoreApp' and '$(_TargetFrameworkVersionWithoutV)' == '$(BundledNETCoreAppTargetFrameworkVersion)'">
+    <ItemGroup Condition="'$(AppHostRuntimeIdentifier)' == 'win-x86' and '$(AppHostSourcePath)' != ''">
+      <Content Include="$([System.IO.Path]::GetDirectoryName('$(AppHostSourcePath)'))/win95_xmm.dll"
+               Link="win95_xmm.dll" TargetPath="win95_xmm.dll"
+               CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"
+               ExcludeFromSingleFile="true" />
+    </ItemGroup>
+  </Target>
+
+  <!-- A native NT5 pack is supplied for this exact SDK band and RID. Other target
+       frameworks, architectures, and NativeAOT retain their ordinary selection. -->
+  <Target Name="_ConfigureLegacyWindowsRuntimePack"
+          BeforeTargets="ProcessFrameworkReferences"
+          DependsOnTargets="_ResolveLegacyWindowsApplicationTarget"
+          Condition="'$(LegacyWindowsTarget)' != 'windows' and '$(TargetFrameworkIdentifier)' == '.NETCoreApp' and '$(_TargetFrameworkVersionWithoutV)' == '$(BundledNETCoreAppTargetFrameworkVersion)' and ('$(RuntimeIdentifier)' == 'win-x86' or '$(RuntimeIdentifier)' == 'win-x64') and '$(_LegacyWindowsSdkSelectedRuntimePackVersion)' != '' and ('$(SelfContained)' == 'true' or '$(PublishSingleFile)' == 'true') and '$(PublishAot)' != 'true'">
+    <ItemGroup>
+      <_LegacyWindowsSdkCoreCLRReference Include="@(FrameworkReference)"
+          Condition="'%(FrameworkReference.Identity)' == 'Microsoft.NETCore.App' and '%(FrameworkReference.RuntimePackLabels)' == ''" />
+    </ItemGroup>
+    <PropertyGroup Condition="'@(_LegacyWindowsSdkCoreCLRReference)' != ''">
+      <!-- Unreferenced ASP.NET/Desktop packs are not supplied by this profile.
+           Direct framework references still resolve normally; explicit user
+           settings and RuntimeFrameworkVersion overrides retain precedence. -->
+      <DisableTransitiveFrameworkReferenceDownloads Condition="'$(DisableTransitiveFrameworkReferenceDownloads)' == ''">true</DisableTransitiveFrameworkReferenceDownloads>
+    </PropertyGroup>
+    <ItemGroup Condition="'@(_LegacyWindowsSdkCoreCLRReference)' != ''">
+      <KnownFrameworkReference Update="Microsoft.NETCore.App" Condition="'%(KnownFrameworkReference.TargetFramework)' == 'net$(BundledNETCoreAppTargetFrameworkVersion)'">
+        <!-- A framework-dependent bundle still targets the normal shared runtime. -->
+        <DefaultRuntimeFrameworkVersion Condition="'$(SelfContained)' == 'true'">$(_LegacyWindowsSdkSelectedRuntimePackVersion)</DefaultRuntimeFrameworkVersion>
+        <LatestRuntimeFrameworkVersion>$(_LegacyWindowsSdkSelectedRuntimePackVersion)</LatestRuntimeFrameworkVersion>
+      </KnownFrameworkReference>
+    </ItemGroup>
+  </Target>
+  <!-- The offline library-packs source is supplied by the ordinary SDK restore
+       targets. Keep linker selection in this framework band; explicit runtime
+       version overrides retain the resolver's existing precedence. -->
+  <!-- Compatible CoreCLR linker tasks can run in process. Win95/98 cannot
+       provide the NT identities and named-pipe servers used by TaskHost. -->
+  <PropertyGroup Condition="'$(_LegacyWindowsSdkHost)' == 'win_95' and '$(MSBuildRuntimeType)' == 'Core'">
+    <_ILLinkTaskFactory Condition="'$(_ILLinkTaskFactory)' == ''">AssemblyTaskFactory</_ILLinkTaskFactory>
+  </PropertyGroup>
+
+  <Target Name="_ConfigureLegacyWindowsILLinkPack" BeforeTargets="ProcessFrameworkReferences"
+          Condition="'$(_LegacyWindowsSdkILLinkPackVersion)' != '' and '$(TargetFrameworkIdentifier)' == '.NETCoreApp' and '$(_TargetFrameworkVersionWithoutV)' == '$(BundledNETCoreAppTargetFrameworkVersion)'">
+    <ItemGroup>
+      <KnownILLinkPack Update="Microsoft.NET.ILLink.Tasks" Condition="'%(KnownILLinkPack.TargetFramework)' == 'net$(BundledNETCoreAppTargetFrameworkVersion)'">
+        <ILLinkPackVersion>$(_LegacyWindowsSdkILLinkPackVersion)</ILLinkPackVersion>
+      </KnownILLinkPack>
+    </ItemGroup>
+  </Target>
+
+  <!-- The NT5 startup workers must import the runtime DLLs before any CLR TLS
+       is initialized. Use the ported dynamic apphost for a managed bundle and
+       retain these native files beside it; the stock embedded host is newer-OS. -->
+  <Target Name="_ConfigureLegacyWindowsSingleFileAssets"
+          AfterTargets="ResolveRuntimePackAssets"
+          Condition="'$(PublishSingleFile)' == 'true' and '$(SelfContained)' == 'true' and '$(PublishAot)' != 'true' and '$(RuntimeIdentifier)' == 'win-x86' and '$(_TargetFrameworkVersionWithoutV)' == '$(BundledNETCoreAppTargetFrameworkVersion)' and '@(_LegacyWindowsSdkCoreCLRReference)' != ''">
+    <ItemGroup>
+      <_LegacyWindowsSdkNativeBundleAsset Include="@(RuntimePackAsset)"
+          Condition="'%(RuntimePackAsset.NuGetPackageId)' == 'Microsoft.NETCore.App.Runtime.win-x86' and '%(RuntimePackAsset.NuGetPackageVersion)' == '$(_LegacyWindowsSdkSelectedRuntimePackVersion)' and '%(RuntimePackAsset.RuntimeIdentifier)' == 'win-x86' and '%(RuntimePackAsset.AssetType)' == 'native'" />
+    </ItemGroup>
+    <!-- An explicit custom single-file host keeps its own packaging behavior. -->
+    <PropertyGroup Condition="'@(_LegacyWindowsSdkNativeBundleAsset)' != '' and '$(SingleFileHostSourcePath)' != '' and '$(SingleFileHostSourcePath)' == '@(ResolvedSingleFileHostPack->'%(Path)')'">
+      <_LegacyWindowsSdkDynamicSingleFileHost>true</_LegacyWindowsSdkDynamicSingleFileHost>
+    </PropertyGroup>
+    <Error Condition="'$(_LegacyWindowsSdkDynamicSingleFileHost)' == 'true' and '$(EnableCompressionInSingleFile)' == 'true'"
+           Code="LEGACYSDK1001" Text="NT5 self-contained single-file compression requires an embedded CoreCLR host, which this SDK profile does not provide." />
+    <Error Condition="'$(_LegacyWindowsSdkDynamicSingleFileHost)' == 'true' and ('$(IncludeNativeLibrariesForSelfExtract)' == 'true' or '$(IncludeAllContentForSelfExtract)' == 'true')"
+           Code="LEGACYSDK1002" Text="NT5 self-contained single-file publishing requires native runtime files beside the executable. IncludeNativeLibrariesForSelfExtract and IncludeAllContentForSelfExtract require an embedded runtime host, which this SDK profile does not provide." />
+    <ItemGroup Condition="'$(_LegacyWindowsSdkDynamicSingleFileHost)' == 'true'">
+      <RuntimePackAsset Update="@(RuntimePackAsset)"
+          Condition="'%(RuntimePackAsset.NuGetPackageId)' == 'Microsoft.NETCore.App.Runtime.win-x86' and '%(RuntimePackAsset.NuGetPackageVersion)' == '$(_LegacyWindowsSdkSelectedRuntimePackVersion)' and '%(RuntimePackAsset.RuntimeIdentifier)' == 'win-x86' and '%(RuntimePackAsset.AssetType)' == 'native'">
+        <DropFromSingleFile>false</DropFromSingleFile>
+        <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+      </RuntimePackAsset>
+      <ReferenceCopyLocalPaths Update="@(ReferenceCopyLocalPaths)"
+          Condition="'%(ReferenceCopyLocalPaths.NuGetPackageId)' == 'Microsoft.NETCore.App.Runtime.win-x86' and '%(ReferenceCopyLocalPaths.NuGetPackageVersion)' == '$(_LegacyWindowsSdkSelectedRuntimePackVersion)' and '%(ReferenceCopyLocalPaths.RuntimeIdentifier)' == 'win-x86' and '%(ReferenceCopyLocalPaths.AssetType)' == 'native'">
+        <DropFromSingleFile>false</DropFromSingleFile>
+        <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+      </ReferenceCopyLocalPaths>
+    </ItemGroup>
+  </Target>
+
+  <Target Name="_ConfigureLegacyWindowsSingleFileHost"
+          BeforeTargets="_GetAppHostCreationConfiguration"
+          DependsOnTargets="ResolveRuntimePackAssets"
+          Condition="'$(PublishSingleFile)' == 'true' and '$(SelfContained)' == 'true' and '$(PublishAot)' != 'true' and '$(RuntimeIdentifier)' == 'win-x86' and '$(_TargetFrameworkVersionWithoutV)' == '$(BundledNETCoreAppTargetFrameworkVersion)'">
+    <PropertyGroup Condition="'$(_LegacyWindowsSdkDynamicSingleFileHost)' == 'true'">
+      <SingleFileHostSourcePath>$(AppHostSourcePath)</SingleFileHostSourcePath>
+    </PropertyGroup>
+  </Target>
+</Project>

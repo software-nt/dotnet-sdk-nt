@@ -2,10 +2,12 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using ManifestReaderTests;
 using Microsoft.DotNet.Cli.Commands.Workload;
 using Microsoft.DotNet.Cli.Commands.Workload.Install;
 using Microsoft.NET.Sdk.WorkloadManifestReader;
+using Moq;
 
 namespace Microsoft.DotNet.Cli.Workload.Tests;
 
@@ -56,9 +58,41 @@ public class WorkloadInfoHelperTests : SdkTest
         installer.IsValueCreated.Should().BeFalse();
     }
 
-    private (string DotnetRoot, string UserProfileDir) CreateLayout()
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void ReadsRecordsFromTheSelectedDotnetRoot(bool userLocal)
     {
-        var testDirectory = TestAssetsManager.CreateTestDirectory().Path;
+        string testDirectory = TestAssetsManager.CreateTestDirectory(identifier: userLocal ? "userlocal" : "default").Path;
+        string dotnetRoot = Path.Combine(testDirectory, "dotnet");
+        string userProfile = Path.Combine(testDirectory, "home");
+        string bandDirectory = Path.Combine(dotnetRoot, "metadata", "workloads", "6.0.100");
+        Directory.CreateDirectory(bandDirectory);
+        if (userLocal)
+        {
+            File.WriteAllText(Path.Combine(bandDirectory, "userlocal"), string.Empty);
+        }
+        string records = Path.Combine(userLocal ? userProfile : dotnetRoot, "metadata", "workloads", "6.0.100", "InstalledWorkloads");
+        Directory.CreateDirectory(records);
+        File.WriteAllText(Path.Combine(records, "sample.workload"), string.Empty);
+        var helper = new WorkloadInfoHelper(
+            isInteractive: false,
+            currentSdkVersion: "6.0.100",
+            dotnetDir: dotnetRoot,
+            userProfileDir: userProfile,
+            verifyMsiSignature: false,
+            workloadResolver: new Mock<IWorkloadResolver>().Object,
+            tempDirPath: Path.Combine(testDirectory, "temp"));
+
+        helper.InstalledSdkWorkloadIds.Select(id => id.ToString()).Should().Equal("sample.workload");
+        helper.Installer.GetWorkloadInstallationRecordRepository()
+            .GetInstalledWorkloads(new SdkFeatureBand("6.0.100"))
+            .Select(id => id.ToString()).Should().Equal("sample.workload");
+    }
+
+    private (string DotnetRoot, string UserProfileDir) CreateLayout([CallerMemberName] string? testName = null)
+    {
+        var testDirectory = TestAssetsManager.CreateTestDirectory(testName).Path;
         return (Path.Combine(testDirectory, "dotnet"), Path.Combine(testDirectory, "user-profile"));
     }
 

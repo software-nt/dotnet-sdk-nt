@@ -27,6 +27,9 @@ internal class WorkloadInfoHelper : IWorkloadInfoHelper
 {
     public readonly SdkFeatureBand _currentSdkFeatureBand;
     private readonly string? _targetSdkVersion;
+#if !CLI_AOT
+    private readonly Lazy<IInstaller> _installer;
+#endif
     public string DotnetPath { get; }
     public string UserLocalPath { get; }
 
@@ -43,7 +46,7 @@ internal class WorkloadInfoHelper : IWorkloadInfoHelper
         IWorkloadResolver? workloadResolver = null,
         string? tempDirPath = null)
     {
-        DotnetPath = dotnetDir ?? Path.GetDirectoryName(Environment.ProcessPath)!;
+        DotnetPath = dotnetDir ?? Path.GetDirectoryName(new Muxer().MuxerPath)!;
         ReleaseVersion currentSdkReleaseVersion = new(currentSdkVersion ?? Product.Version);
         _currentSdkFeatureBand = new SdkFeatureBand(currentSdkReleaseVersion);
 
@@ -59,13 +62,7 @@ internal class WorkloadInfoHelper : IWorkloadInfoHelper
             ManifestProvider, DotnetPath,
             currentSdkReleaseVersion.ToString(), userProfileDir);
 
-        // Reading installation records doesn't need the workload installer (NuGet/MSI machinery), so build the
-        // repository directly here - mirroring the read-only construction in WorkloadInstallDetector.
-        WorkloadRecordRepo = workloadRecordRepo ?? CreateInstallationRecordRepository(DotnetPath, _currentSdkFeatureBand, userProfileDir);
-
-#if CLI_AOT
-        UserLocalPath = dotnetDir ?? (FileBasedWorkloadInstallationRecordRepositoryFactory.IsUserLocal(DotnetPath, _currentSdkFeatureBand) ? userProfileDir : DotnetPath);
-#else
+#if !CLI_AOT
         var restoreConfig = new RestoreActionConfig(Interactive: isInteractive);
 
         // Only `dotnet workload list` uses the installer, so create it on first use. Without a tempDirPath the
@@ -81,13 +78,16 @@ internal class WorkloadInfoHelper : IWorkloadInfoHelper
             verbosity,
             userProfileDir,
             verifyMsiSignature: verifyMsiSignature ?? WorkloadUtilities.ShouldVerifySignatures(),
+            dotnetDir: DotnetPath,
             tempDirPath: tempDirPath,
             restoreActionConfig: restoreConfig,
             elevationRequired: false,
             shouldLog: false));
-
-        UserLocalPath = dotnetDir ?? (WorkloadFileBasedInstall.IsUserLocal(DotnetPath, _currentSdkFeatureBand.ToString()) ? userProfileDir : DotnetPath);
 #endif
+
+        // Reading installation records does not need the workload installer or its NuGet/MSI machinery.
+        WorkloadRecordRepo = workloadRecordRepo ?? CreateInstallationRecordRepository(DotnetPath, _currentSdkFeatureBand, userProfileDir);
+        UserLocalPath = dotnetDir ?? (FileBasedWorkloadInstallationRecordRepositoryFactory.IsUserLocal(DotnetPath, _currentSdkFeatureBand) ? userProfileDir : DotnetPath);
     }
 
     // Registry-backed for MSI installs on Windows, file-based otherwise, matching the repository the workload
@@ -103,8 +103,6 @@ internal class WorkloadInfoHelper : IWorkloadInfoHelper
     }
 
 #if !CLI_AOT
-    private readonly Lazy<IInstaller> _installer;
-
     public IInstaller Installer => _installer.Value;
 #endif
     public SdkDirectoryWorkloadManifestProvider ManifestProvider { get; }
@@ -196,7 +194,7 @@ internal class WorkloadInfoHelper : IWorkloadInfoHelper
         {
             var installedList = InstalledSdkWorkloadIds;
             var installedWorkloads = AddInstalledVsWorkloads(installedList);
-            var dotnetPath = dotnetDir ?? Path.GetDirectoryName(Environment.ProcessPath);
+            var dotnetPath = dotnetDir ?? DotnetPath;
 
             if (installedWorkloads.Count == 0)
             {

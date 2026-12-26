@@ -24,7 +24,9 @@ Reload).
   [`Product.TargetFrameworkVersion`](../Cli/Microsoft.DotNet.Cli.CoreUtils/Product.cs)
   so Hot Reload evaluates the same references that `dotnet build` compiled.
 - **Targeted Windows cancellation uses Ctrl+Break.**
-  [`ProcessUtilities`](Watch/Utilities/ProcessUtilities.cs) requires a positive process-group ID.
+  [`ProcessUtilities`](Watch/Utilities/ProcessUtilities.cs) requires a nonzero native
+  process-group ID. NT retains its positive signed-ID check; actual Win9x can
+  represent a valid high-bit DWORD ID as a negative `Process.Id`.
   [Windows does not deliver Ctrl+C to a specified process group](https://learn.microsoft.com/windows/console/generateconsolectrlevent),
   even when the native call reports success. Never broadcast a console signal to group zero.
 - **Shared source via `.projitems`.** Several folders share code through

@@ -166,6 +166,68 @@ public class UpdateRuntimeConfigTests : SdkTest
     }
 
     /// <summary>
+    /// Host options follow the SDK generator's boolean, integer and string conversions,
+    /// preserve unrelated data, and can be changed or removed without modifying raw inputs.
+    /// </summary>
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void HostOptionsProduceStableTypedConfigurations(bool missingRuntimeOptions)
+    {
+        string directory = TestAssetsManager.CreateTestDirectory(identifier: Guid.NewGuid().ToString("N")).Path;
+        string source = Path.Combine(directory, "raw.runtimeconfig.json");
+        string destination = Path.Combine(directory, "app.runtimeconfig.json");
+        File.WriteAllText(source, missingRuntimeOptions ? "{}" : """
+            { "runtimeOptions": { "configProperties": { "Custom.Boolean": false, "Custom.Unchanged": "preserved" },
+              "rollForward": "Major" }, "custom": "preserved" }
+            """);
+        byte[] raw = File.ReadAllBytes(source);
+        var task = new UpdateRuntimeConfig
+        {
+            BuildEngine = new MockBuildEngine(),
+            RuntimeConfigPaths = [new TaskItem(source)],
+            DestinationPaths = [new TaskItem(destination)],
+            MicrosoftNetCoreAppVersion = "9.0.0",
+            MicrosoftAspNetCoreAppVersion = "8.0.0"
+        };
+        task.Execute().Should().BeTrue();
+        byte[] unconfigured = File.ReadAllBytes(destination);
+        task.HostConfigurationOptions =
+        [
+            new TaskItem("Custom.Boolean", new Dictionary<string, string> { ["Value"] = "true" }),
+            new TaskItem("Custom.Integer", new Dictionary<string, string> { ["Value"] = "42" }),
+            new TaskItem("Custom.String", new Dictionary<string, string> { ["Value"] = "text" })
+        ];
+        task.Execute().Should().BeTrue();
+        byte[] configured = File.ReadAllBytes(destination);
+        JsonNode? result = JsonNode.Parse(configured);
+        Assert.IsNotNull(result);
+        result["runtimeOptions"]?["configProperties"]?["Custom.Boolean"]?.GetValue<bool>().Should().BeTrue();
+        result["runtimeOptions"]?["configProperties"]?["Custom.Integer"]?.GetValue<int>().Should().Be(42);
+        result["runtimeOptions"]?["configProperties"]?["Custom.String"]?.GetValue<string>().Should().Be("text");
+        if (!missingRuntimeOptions)
+        {
+            result["runtimeOptions"]?["rollForward"]?.GetValue<string>().Should().Be("Major");
+            result["runtimeOptions"]?["configProperties"]?["Custom.Unchanged"]?.GetValue<string>().Should().Be("preserved");
+            result["custom"]?.GetValue<string>().Should().Be("preserved");
+        }
+        File.SetLastWriteTimeUtc(destination, DateTime.UtcNow.AddMinutes(-5));
+        DateTime timestamp = File.GetLastWriteTimeUtc(destination);
+        task.Execute().Should().BeTrue();
+        File.GetLastWriteTimeUtc(destination).Should().Be(timestamp);
+        task.HostConfigurationOptions[0].SetMetadata("Value", "false");
+        task.Execute().Should().BeTrue();
+        JsonNode.Parse(File.ReadAllText(destination))?["runtimeOptions"]?["configProperties"]?["Custom.Boolean"]?.GetValue<bool>().Should().BeFalse();
+        task.HostConfigurationOptions[0].SetMetadata("Value", "true");
+        task.Execute().Should().BeTrue();
+        File.ReadAllBytes(destination).Should().Equal(configured);
+        task.HostConfigurationOptions = [];
+        task.Execute().Should().BeTrue();
+        File.ReadAllBytes(destination).Should().Equal(unconfigured);
+        File.ReadAllBytes(source).Should().Equal(raw);
+    }
+
+    /// <summary>
     /// Verifies positional mapping errors are reported before reading or writing files.
     /// </summary>
     [TestMethod]

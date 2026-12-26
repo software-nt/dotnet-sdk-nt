@@ -149,6 +149,30 @@ namespace Microsoft.CodeAnalysis.Tools.Tests.MSBuild
         }
 
         [TestMethod]
+        [DataRow("file")]
+        [DataRow("directory")]
+        [DataRow("search-directory")]
+        public void NormalizesAbsoluteWorkspacePaths(string input)
+        {
+            var testInstance = TestAssetsManager
+                .CopyTestAsset(testProjectName: "for_workspace_finder/single_project", testAssetSubdirectory: "dotnet-format")
+                .WithSource();
+            string directoryWithDots = Path.Combine(testInstance.Path, ".");
+            (string searchDirectory, string? workspaceArgument) = input switch
+            {
+                "file" => (testInstance.Path, Path.Combine(directoryWithDots, "single_project.csproj")),
+                "directory" => (testInstance.Path, directoryWithDots),
+                "search-directory" => (directoryWithDots, null),
+                _ => throw new ArgumentException("Unknown workspace input.", nameof(input))
+            };
+
+            var (isSolution, workspacePath) = MSBuildWorkspaceFinder.FindWorkspace(searchDirectory, workspaceArgument);
+
+            Assert.IsFalse(isSolution);
+            Assert.AreEqual(Path.Combine(Path.GetFullPath(testInstance.Path), "single_project.csproj"), workspacePath);
+        }
+
+        [TestMethod]
         public void FindsProjectByFilePath()
         {
             var testInstance = TestAssetsManager

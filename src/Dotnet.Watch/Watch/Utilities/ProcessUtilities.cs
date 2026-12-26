@@ -7,7 +7,17 @@ internal static class ProcessUtilities
 {
     public static string? SendWindowsCtrlBreakEvent(int processId)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(processId);
+        // Win9x process IDs can set the high bit of the native DWORD and
+        // therefore appear negative through Process.Id. Zero always means a
+        // console-wide broadcast and must remain forbidden.
+        if (Environment.OSVersion.Platform == PlatformID.Win32Windows)
+        {
+            ArgumentOutOfRangeException.ThrowIfZero(processId);
+        }
+        else
+        {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(processId);
+        }
         const uint CTRL_BREAK_EVENT = 1;
 
         // CTRL_C_EVENT succeeds without delivering a signal when a process group is specified.

@@ -23,6 +23,37 @@ namespace Microsoft.DotNet.Tests.BuildServerTests
         }
 
         [TestMethod]
+        [DataRow((int)ServerEnumerationFlags.All)]
+        [DataRow((int)ServerEnumerationFlags.MSBuild)]
+        [DataRow((int)ServerEnumerationFlags.VBCSCompiler)]
+        [DataRow((int)ServerEnumerationFlags.Razor)]
+        public void GivenWin9xThereAreNoSupportedBuildServers(int flags)
+        {
+            var provider = new BuildServerProvider(
+                new FileSystemMockBuilder().Build(),
+                CreateEnvironmentProviderMock().Object,
+                operatingSystem: new OperatingSystem(PlatformID.Win32Windows, new Version(4, 10)));
+
+            provider.EnumerateBuildServers((ServerEnumerationFlags)flags).Should().BeEmpty();
+        }
+
+        [TestMethod]
+        [DataRow(4)]
+        [DataRow(5)]
+        [DataRow(6)]
+        [DataRow(10)]
+        public void GivenWindowsNtItStillEnumeratesBuildServers(int majorVersion)
+        {
+            var provider = new BuildServerProvider(
+                new FileSystemMockBuilder().Build(),
+                CreateEnvironmentProviderMock().Object,
+                operatingSystem: new OperatingSystem(PlatformID.Win32NT, new Version(majorVersion, 0)));
+
+            provider.EnumerateBuildServers(ServerEnumerationFlags.MSBuild | ServerEnumerationFlags.VBCSCompiler)
+                .Select(s => s.Name).Should().Equal(CliStrings.MSBuildServer, CliStrings.VBCSCompilerServer);
+        }
+
+        [TestMethod]
         public void GivenMSBuildFlagItYieldsMSBuild()
         {
             var provider = new BuildServerProvider(

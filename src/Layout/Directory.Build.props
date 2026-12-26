@@ -18,6 +18,7 @@
     <TemplateFrameworkVersion>$(MajorMinorVersion)</TemplateFrameworkVersion>
   </PropertyGroup>
 
+  <Import Project="LegacyWindows.props" />
   <Import Project="$(RepositoryEngineeringDir)common\native\NativeAotSupported.props" />
 
   <PropertyGroup>

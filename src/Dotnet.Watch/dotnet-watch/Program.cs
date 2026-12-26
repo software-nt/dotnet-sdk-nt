@@ -37,7 +37,7 @@ internal sealed class Program(
             // MSBuild.dll is located at $sdkRoot\$sdkVersion\MSBuild.dll
             if (string.IsNullOrEmpty(sdkRootDirectory))
             {
-                sdkRootDirectory = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "..");
+                sdkRootDirectory = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", ".."));
             }
 
             MSBuildLocator.RegisterMSBuildPath(sdkRootDirectory);

@@ -43,6 +43,27 @@ internal class AppHostShellShimMaker(string appHostSourceDirectory, IFilePermiss
                                  assemblyToCopyResourcesFrom: entryPointFullPath,
                                  enableMacOSCodeSign: OperatingSystem.IsMacOS());
 
+        // The private Win95/98 apphost imports this startup DLL. A tool shim
+        // needs it beside the executable, just like an ordinary apphost output.
+        string helper = Path.Combine(_appHostSourceDirectory, "win95_xmm.dll");
+        if (OperatingSystem.IsWindows() && File.Exists(helper))
+        {
+            string destination = Path.Combine(Path.GetDirectoryName(appHostDestinationFilePath), "win95_xmm.dll");
+            if (File.Exists(destination))
+            {
+                // Other tool shims can share the directory. Never replace a
+                // helper which might belong to another installation.
+                if (!File.ReadAllBytes(helper).AsSpan().SequenceEqual(File.ReadAllBytes(destination)))
+                {
+                    throw new IOException($"The existing apphost startup helper differs: {destination}");
+                }
+            }
+            else
+            {
+                File.Copy(helper, destination);
+            }
+        }
+
         _filePermissionSetter.SetUserExecutionPermission(appHostDestinationFilePath, cancellationToken);
     }
 }

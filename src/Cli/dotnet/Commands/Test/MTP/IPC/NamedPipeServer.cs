@@ -64,7 +64,27 @@ internal sealed class NamedPipeServer : NamedPipeBase
 
     public async Task WaitConnectionAsync(CancellationToken cancellationToken)
     {
-        await _namedPipeServerStream.WaitForConnectionAsync(cancellationToken);
+        bool disposeListenerOnCancellation = OperatingSystem.IsWindows() && !OperatingSystem.IsWindowsVersionAtLeast(6, 0);
+        // Before Vista, CancelIoEx is unavailable. Closing a pending listener aborts its overlapped wait.
+        // Remove this registration before starting the connected pipe's message loop.
+        using (CancellationTokenRegistration registration = disposeListenerOnCancellation
+            ? cancellationToken.UnsafeRegister(static state => ((NamedPipeServerStream)state!).Dispose(), _namedPipeServerStream)
+            : default)
+        {
+            try
+            {
+                await _namedPipeServerStream.WaitForConnectionAsync(cancellationToken);
+            }
+            catch (ObjectDisposedException) when (disposeListenerOnCancellation && cancellationToken.IsCancellationRequested)
+            {
+                throw new OperationCanceledException(cancellationToken);
+            }
+            catch (IOException) when (disposeListenerOnCancellation && cancellationToken.IsCancellationRequested)
+            {
+                throw new OperationCanceledException(cancellationToken);
+            }
+        }
+
         WasConnected = true;
         _loopTask = Task.Run(
             async () =>

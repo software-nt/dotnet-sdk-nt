@@ -13,15 +13,23 @@ namespace Microsoft.DotNet.Cli.BuildServer;
 internal class BuildServerProvider(
     IFileSystem fileSystem = null,
     IEnvironmentProvider environmentProvider = null,
-    IReporter reporter = null) : IBuildServerProvider
+    IReporter reporter = null,
+    OperatingSystem operatingSystem = null) : IBuildServerProvider
 {
     public const string PidFileDirectoryVariableName = "DOTNET_BUILD_PIDFILE_DIRECTORY";
     private readonly IFileSystem _fileSystem = fileSystem ?? FileSystemWrapper.Default;
     private readonly IEnvironmentProvider _environmentProvider = environmentProvider ?? new EnvironmentProvider();
     private readonly IReporter _reporter = reporter ?? Reporter.Error;
+    private readonly OperatingSystem _operatingSystem = operatingSystem ?? Environment.OSVersion;
 
     public IEnumerable<IBuildServer> EnumerateBuildServers(ServerEnumerationFlags flags = ServerEnumerationFlags.All)
     {
+        if (_operatingSystem.Platform == PlatformID.Win32Windows)
+        {
+            // Win95/98 cannot run the NT identity/named-pipe build servers.
+            yield break;
+        }
+
         if ((flags & ServerEnumerationFlags.MSBuild) == ServerEnumerationFlags.MSBuild)
         {
             // Yield a single MSBuild server (handles server discovery itself)

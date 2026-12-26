@@ -22,12 +22,12 @@ namespace Microsoft.CodeAnalysis.Tools.Workspaces
         /// </summary>
         public static (bool isSolution, string workspacePath) FindWorkspace(string searchDirectory, string? workspacePath = null)
         {
+            // Match MSBuild normalization even for absolute paths, including Windows DOS aliases.
+            // Otherwise analyzer configuration paths can differ from the project's source paths.
+            searchDirectory = Path.GetFullPath(searchDirectory);
             if (!string.IsNullOrEmpty(workspacePath))
             {
-                if (!Path.IsPathRooted(workspacePath))
-                {
-                    workspacePath = Path.GetFullPath(workspacePath, searchDirectory);
-                }
+                workspacePath = Path.GetFullPath(workspacePath, searchDirectory);
 
                 return Directory.Exists(workspacePath)
                     ? FindWorkspace(workspacePath!) // IsNullOrEmpty is not annotated on .NET Core 2.1

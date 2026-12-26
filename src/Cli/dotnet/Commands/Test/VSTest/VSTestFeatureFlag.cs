@@ -12,14 +12,25 @@ internal class FeatureFlag
 {
     private readonly ConcurrentDictionary<string, bool> _cache = new();
 
-    public static FeatureFlag Instance { get; } = new FeatureFlag();
+    private readonly PlatformID _platform;
+    private readonly Func<string, string> _getEnvironmentVariable;
 
-    private FeatureFlag() { }
+    public static FeatureFlag Instance { get; } = new FeatureFlag(Environment.OSVersion.Platform, Environment.GetEnvironmentVariable);
+
+    internal FeatureFlag(PlatformID platform, Func<string, string> getEnvironmentVariable)
+    {
+        _platform = platform;
+        _getEnvironmentVariable = getEnvironmentVariable;
+    }
 
     private const string VSTEST_ = nameof(VSTEST_);
 
     // Only check the env variable once, when it is not set or is set to 0, consider it unset. When it is anything else, consider it set.
-    public bool IsSet(string featureFlag) => _cache.GetOrAdd(featureFlag, f => (Environment.GetEnvironmentVariable(f)?.Trim() ?? "0") != "0");
+    public bool IsSet(string featureFlag) => _cache.GetOrAdd(featureFlag, f =>
+        // Windows 9x cannot provide the private user-owned directory required by
+        // artifact post-processing. Ordinary test execution and loggers still work.
+        (_platform == PlatformID.Win32Windows && f == DISABLE_ARTIFACTS_POSTPROCESSING)
+        || (_getEnvironmentVariable(f)?.Trim() ?? "0") != "0");
 
     public void PrintFlagFeatureState()
     {

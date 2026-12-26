@@ -584,6 +584,8 @@ namespace Microsoft.TemplateEngine.Orchestrator.RunnableProjects.ConfigModel
                 new BindSymbol("OS", "env:OS")
                 {
                     IsImplicit = true,
+                    // Windows 9x and environments with OS removed still need Windows template conditions.
+                    DefaultValue = "Windows_NT",
                 }
             };
         }

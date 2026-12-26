@@ -1,0 +1,159 @@
+<Project>
+
+  <PropertyGroup>
+    <_LegacyWindowsRuntimePackTargetsFile>$(MSBuildThisFileDirectory)LegacyWindowsRuntimePack.targets</_LegacyWindowsRuntimePackTargetsFile>
+    <_LegacyWindowsSdkTargetsFile>$(MSBuildThisFileFullPath)</_LegacyWindowsSdkTargetsFile>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(LegacyWindowsSdkComponentsFile)' != ''">
+    <LegacyWindowsSdkOutputPath Condition="'$(LegacyWindowsSdkOutputPath)' == ''">$(ArtifactsBinDir)redist/$(Configuration)/dotnet-legacy/</LegacyWindowsSdkOutputPath>
+    <LegacyWindowsSdkArchivePath Condition="'$(LegacyWindowsSdkArchivePath)' == ''">$(ArtifactsShippingPackagesDir)dotnet-sdk-$(Version)-$(LegacyWindowsHost)-$(TargetArchitecture).zip</LegacyWindowsSdkArchivePath>
+    <_LegacyWindowsAppHostDirectory>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'legacy-windows-apphosts'))</_LegacyWindowsAppHostDirectory>
+    <_LegacyWindowsSdkFileList>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'incremental-layout', 'legacy-windows-sdk.files'))</_LegacyWindowsSdkFileList>
+  </PropertyGroup>
+
+  <Target Name="_PrepareLegacyWindowsAppHosts" Condition="'$(LegacyWindowsSdkComponentsFile)' != ''">
+    <ItemGroup>
+      <_LegacyWindowsAppHost Include="$(LegacyWindowsMSBuildPath)/MSBuild.dll" RelativeRoot="../.." />
+      <_LegacyWindowsAppHost Include="$(OutputPath)Roslyn/bincore/csc.dll;$(OutputPath)Roslyn/bincore/vbc.dll;$(OutputPath)Roslyn/bincore/VBCSCompiler.dll" RelativeRoot="../../../.." />
+      <FileWrites Include="@(_LegacyWindowsAppHost->'$(_LegacyWindowsAppHostDirectory)%(Filename).inputs');@(_LegacyWindowsAppHost->'$(_LegacyWindowsAppHostDirectory)%(Filename).exe')" />
+    </ItemGroup>
+    <MakeDir Directories="$(_LegacyWindowsAppHostDirectory)" />
+    <WriteLinesToFile File="$(_LegacyWindowsAppHostDirectory)%(_LegacyWindowsAppHost.Filename).inputs"
+                      Lines="Template=$(LegacyWindowsAppHostTemplatePath);Assembly=%(_LegacyWindowsAppHost.FullPath);Root=%(_LegacyWindowsAppHost.RelativeRoot);TaskAssembly=$(MicrosoftNETBuildTasksAssembly)"
+                      Overwrite="true" WriteOnlyWhenDifferent="true" />
+  </Target>
+
+  <Target Name="_GenerateLegacyWindowsAppHosts"
+          DependsOnTargets="_ValidateLegacyWindowsSdk;_PrepareLegacyWindowsAppHosts"
+          Condition="'$(LegacyWindowsSdkComponentsFile)' != ''"
+          Inputs="$(LegacyWindowsAppHostTemplatePath);%(_LegacyWindowsAppHost.FullPath);$(_LegacyWindowsAppHostDirectory)%(_LegacyWindowsAppHost.Filename).inputs;$(MicrosoftNETBuildTasksAssembly);$(_LegacyWindowsSdkTargetsFile)"
+          Outputs="$(_LegacyWindowsAppHostDirectory)%(_LegacyWindowsAppHost.Filename).exe">
+    <PropertyGroup>
+      <_LegacyWindowsAppHostToDelete>$(_LegacyWindowsAppHostDirectory)%(_LegacyWindowsAppHost.Filename).exe</_LegacyWindowsAppHostToDelete>
+    </PropertyGroup>
+    <CreateAppHost AppHostSourcePath="$(LegacyWindowsAppHostTemplatePath)"
+                   AppHostDestinationPath="$(_LegacyWindowsAppHostToDelete)"
+                   AppBinaryName="%(_LegacyWindowsAppHost.Filename)%(_LegacyWindowsAppHost.Extension)"
+                   IntermediateAssembly="%(_LegacyWindowsAppHost.FullPath)"
+                   DotNetSearchLocations="AppRelative" AppRelativeDotNet="%(_LegacyWindowsAppHost.RelativeRoot)"
+                   EnableMacOSCodeSign="false" />
+    <OnError ExecuteTargets="_DeleteFailedLegacyWindowsAppHost" />
+  </Target>
+
+  <Target Name="_DeleteFailedLegacyWindowsAppHost">
+    <Delete Files="$(_LegacyWindowsAppHostToDelete)" />
+  </Target>
+
+  <Target Name="_PrepareLegacyWindowsRuntimePack"
+          DependsOnTargets="_ValidateLegacyWindowsSdk"
+          Condition="'$(LegacyWindowsRuntimePackArchive)' != ''">
+    <GetFileHash Files="$(LegacyWindowsRuntimePackArchive)" Algorithm="SHA256">
+      <Output TaskParameter="Items" ItemName="_LegacyWindowsRuntimePackHash" />
+    </GetFileHash>
+    <GetFileHash Files="$(LegacyWindowsILLinkPackArchive)" Algorithm="SHA256" Condition="'$(LegacyWindowsILLinkPackArchive)' != ''">
+      <Output TaskParameter="Hash" PropertyName="_LegacyWindowsILLinkPackHash" />
+    </GetFileHash>
+    <PropertyGroup>
+      <_LegacyWindowsILLinkPackCacheSuffix Condition="'$(LegacyWindowsILLinkPackArchive)' != ''">-$(_LegacyWindowsILLinkPackHash)</_LegacyWindowsILLinkPackCacheSuffix>
+      <_LegacyWindowsRuntimePackCache>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'legacy-windows-runtime-packs', '%(_LegacyWindowsRuntimePackHash.FileHash)$(_LegacyWindowsILLinkPackCacheSuffix)'))</_LegacyWindowsRuntimePackCache>
+      <_LegacyWindowsRuntimePackRoot>$(_LegacyWindowsRuntimePackCache)pack/</_LegacyWindowsRuntimePackRoot>
+      <_LegacyWindowsRuntimePackProps>$(_LegacyWindowsRuntimePackCache)Microsoft.NETCoreSdk.BundledVersions.props</_LegacyWindowsRuntimePackProps>
+    </PropertyGroup>
+    <GenerateLegacyWindowsRuntimePackConfig LegacyWindowsHost="$(LegacyWindowsHost)"
+                                           RuntimePackArchive="$(LegacyWindowsRuntimePackArchive)"
+                                           ILLinkPackArchive="$(LegacyWindowsILLinkPackArchive)"
+                                           ApplicationTargets="@(LegacyWindowsApplicationTarget)"
+                                           ApplicationTargetCachePath="$(_LegacyWindowsRuntimePackCache)targets/"
+                                           RuntimeVersion="$(LegacyWindowsRuntimeVersion)"
+                                           SourceProps="$(OutputPath)Microsoft.NETCoreSdk.BundledVersions.props"
+                                           DestinationProps="$(_LegacyWindowsRuntimePackProps)">
+      <Output TaskParameter="RuntimePackVersion" PropertyName="_LegacyWindowsRuntimePackVersion" />
+      <Output TaskParameter="ApplicationTargetsToExtract" ItemName="_LegacyWindowsApplicationTargets" />
+    </GenerateLegacyWindowsRuntimePackConfig>
+    <!-- Overwrite intermediate entries so missing or damaged extractions repair
+         themselves. The planner still preserves identical final SDK files. -->
+    <Unzip SourceFiles="$(LegacyWindowsRuntimePackArchive)" DestinationFolder="$(_LegacyWindowsRuntimePackRoot)"
+           SkipUnchangedFiles="false" OverwriteReadOnlyFiles="true" />
+    <Unzip SourceFiles="%(_LegacyWindowsApplicationTargets.RuntimePackArchive)"
+           DestinationFolder="%(_LegacyWindowsApplicationTargets.RuntimePackPath)"
+           OverwriteReadOnlyFiles="true" SkipUnchangedFiles="false"
+           Condition="'@(_LegacyWindowsApplicationTargets)' != ''" />
+    <ItemGroup>
+      <FileWrites Include="$(_LegacyWindowsRuntimePackCache)**/*" />
+    </ItemGroup>
+  </Target>
+
+  <!-- Called after ordinary SDK component layout. Keep that layout as the modern-host
+       test product and compose the legacy installation into a distinct directory. -->
+  <Target Name="GenerateLegacyWindowsSdkLayout"
+          DependsOnTargets="_ValidateLegacyWindowsSdk;_GenerateLegacyWindowsAppHosts;_PrepareLegacyWindowsRuntimePack"
+          Condition="'$(LegacyWindowsSdkComponentsFile)' != ''">
+    <GetLegacyWindowsSdkLayout LegacyWindowsHost="$(LegacyWindowsHost)"
+                              SdkSourcePath="$(OutputPath)"
+                              BundledLayoutPath="$(RedistInstallerLayoutPath)"
+                              DestinationRoot="$(LegacyWindowsSdkOutputPath)"
+                              SdkVersion="$(Version)"
+                              RuntimeVersion="$(LegacyWindowsRuntimeVersion)"
+                              HostFxrVersion="$(LegacyWindowsHostFxrVersion)"
+                              HostLayoutPath="$(LegacyWindowsHostLayoutPath)"
+                              HostFxrLayoutPath="$(LegacyWindowsHostFxrLayoutPath)"
+                              RuntimeLayoutPath="$(LegacyWindowsRuntimeLayoutPath)"
+                              NuGetCommonPath="$(LegacyWindowsNuGetCommonPath)"
+                              AspNetCoreLayoutPath="$(LegacyWindowsAspNetCoreLayoutPath)"
+                              AspNetCoreVersion="$(LegacyWindowsAspNetCoreVersion)"
+                              MSBuildPath="$(LegacyWindowsMSBuildPath)"
+                              RoslynToolsetPath="$(LegacyWindowsRoslynToolsetPath)"
+                              RoslynMSBuildPath="$(LegacyWindowsRoslynMSBuildPath)"
+                              VSTestPath="$(LegacyWindowsVSTestPath)"
+                              AppHostTemplatePath="$(LegacyWindowsAppHostTemplatePath)"
+                              AppHostLayoutPath="$(_LegacyWindowsAppHostDirectory)"
+                              RuntimePackPath="$(_LegacyWindowsRuntimePackRoot)"
+                              RuntimePackVersion="$(_LegacyWindowsRuntimePackVersion)"
+                              RuntimePackSdkPropsPath="$(_LegacyWindowsRuntimePackProps)"
+                              RuntimePackSdkTargetsPath="$(_LegacyWindowsRuntimePackTargetsFile)"
+                              ILLinkPackArchive="$(LegacyWindowsILLinkPackArchive)"
+                              ApplicationTargets="@(_LegacyWindowsApplicationTargets)"
+                              HostConfigurationOptions="@(_LegacyWindowsRuntimeOption)">
+      <Output TaskParameter="Files" ItemName="_LegacyWindowsSdkFile" />
+      <Output TaskParameter="FilesToCopy" ItemName="_LegacyWindowsSdkFileToCopy" />
+    </GetLegacyWindowsSdkLayout>
+    <ReadLinesFromFile File="$(_LegacyWindowsSdkFileList)" Condition="Exists('$(_LegacyWindowsSdkFileList)')">
+      <Output TaskParameter="Lines" ItemName="_PriorLegacyWindowsSdkFile" />
+    </ReadLinesFromFile>
+    <ItemGroup>
+      <_CurrentLegacyWindowsSdkFile Include="@(_LegacyWindowsSdkFile->'%(DestinationPath)')" />
+      <_StaleLegacyWindowsSdkFile Include="@(_PriorLegacyWindowsSdkFile)" Exclude="@(_CurrentLegacyWindowsSdkFile)" />
+    </ItemGroup>
+    <FindUnderPath Path="$(LegacyWindowsSdkOutputPath)" Files="@(_StaleLegacyWindowsSdkFile)">
+      <Output TaskParameter="InPath" ItemName="_OwnedStaleLegacyWindowsSdkFile" />
+    </FindUnderPath>
+    <Delete Files="@(_OwnedStaleLegacyWindowsSdkFile)" />
+    <!-- The planner compares content, including same-size/same-timestamp corruption. -->
+    <Copy SourceFiles="@(_LegacyWindowsSdkFileToCopy)"
+          DestinationFiles="@(_LegacyWindowsSdkFileToCopy->'%(DestinationPath)')" />
+    <WriteLinesToFile File="$(_LegacyWindowsSdkFileList)" Lines="@(_CurrentLegacyWindowsSdkFile)"
+                      Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <FileWrites Include="@(_CurrentLegacyWindowsSdkFile);$(_LegacyWindowsSdkFileList)" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="GenerateLegacyWindowsSdkArchive"
+          DependsOnTargets="GenerateLegacyWindowsSdkLayout"
+          Condition="'$(BuildLegacyWindowsSdkArchive)' == 'true'">
+    <Error Condition="'$(LegacyWindowsSdkComponentsFile)' == ''"
+           Text="BuildLegacyWindowsSdkArchive requires LegacyWindowsSdkComponentsFile." />
+    <CreateLegacyWindowsSdkArchive LayoutRoot="$(LegacyWindowsSdkOutputPath)"
+                                   Files="@(_CurrentLegacyWindowsSdkFile)"
+                                   DestinationArchive="$(LegacyWindowsSdkArchivePath)">
+      <Output TaskParameter="ArchiveSha256" PropertyName="_LegacyWindowsSdkArchiveSha256" />
+    </CreateLegacyWindowsSdkArchive>
+    <WriteLinesToFile File="$(LegacyWindowsSdkArchivePath).sha256" Lines="$(_LegacyWindowsSdkArchiveSha256)"
+                      Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <FileWrites Include="$(LegacyWindowsSdkArchivePath);$(LegacyWindowsSdkArchivePath).sha256" />
+    </ItemGroup>
+  </Target>
+
+</Project>

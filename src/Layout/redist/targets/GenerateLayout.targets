@@ -7,6 +7,11 @@
 
   <ItemGroup>
     <PackageDownload Include="Microsoft.NETCore.Platforms" Version="[$(MicrosoftNETCorePlatformsPackageVersion)]" />
+    <!-- Package content uses PreserveNewest by default. Retargeting that copy in place
+         would retain profile options when a later build disables the profile. Keep the
+         original package input and finalize it directly in RetargetTools instead. -->
+    <_LayoutPackageRuntimeConfig Include="@(None->WithMetadataValue('NuGetPackageId', 'NuGet.Build.Tasks.Console')->WithMetadataValue('Filename', 'NuGet.Build.Tasks.Console.runtimeconfig')->WithMetadataValue('Extension', '.json'))" />
+    <None Update="@(_LayoutPackageRuntimeConfig)" CopyToOutputDirectory="Never" />
   </ItemGroup>
 
   <Target Name="PublishRuntimeIdentifierGraphFiles">
@@ -91,6 +96,7 @@
   <Target Name="_PrepareRoslynPackagePath">
     <PropertyGroup>
       <RoslynPackagePath>$(NuGetPackageRoot)microsoft.net.compilers.toolset\$(MicrosoftNetCompilersToolsetVersion)\tasks\netcore\</RoslynPackagePath>
+      <RoslynPackagePath Condition="('$(LegacyWindowsHost)' == 'win_nt4' or '$(LegacyWindowsHost)' == 'win_nt5' or '$(LegacyWindowsHost)' == 'win_95') and '$(LegacyWindowsRoslynToolsetPath)' != ''">$([MSBuild]::NormalizeDirectory('$(LegacyWindowsRoslynToolsetPath)'))</RoslynPackagePath>
     </PropertyGroup>
   </Target>
 
@@ -118,6 +124,7 @@
          files before retargeting would overwrite stable SDK outputs on every build. -->
     <UpdateRuntimeConfig RuntimeConfigPaths="@(_RoslynRuntimeConfig)"
                          DestinationPaths="@(_RoslynRuntimeConfig->'$(OutputPath)Roslyn\%(RecursiveDir)%(Filename)%(Extension)')"
+                         HostConfigurationOptions="@(_LegacyWindowsRuntimeOption)"
                          MicrosoftNetCoreAppVersion="$(MicrosoftNETCoreAppRuntimePackageVersion)"
                          MicrosoftAspNetCoreAppVersion="$(MicrosoftAspNetCoreAppRuntimePackageVersion)"
                          Condition="'@(_RoslynRuntimeConfig)' != ''" />
@@ -323,6 +330,7 @@
          overwrite framework versions that the SDK already pins. -->
     <UpdateRuntimeConfig RuntimeConfigPaths="@(_DotnetFormatRuntimeConfig)"
                          DestinationPaths="@(_DotnetFormatRuntimeConfig->'$(OutputPath)DotnetTools\dotnet-format\%(RecursiveDir)%(Filename)%(Extension)')"
+                         HostConfigurationOptions="@(_LegacyWindowsRuntimeOption)"
                          MicrosoftNetCoreAppVersion="$(MicrosoftNETCoreAppRuntimePackageVersion)"
                          MicrosoftAspNetCoreAppVersion="$(MicrosoftAspNetCoreAppRuntimePackageVersion)"
                          Condition="'@(_DotnetFormatRuntimeConfig)' != ''" />
@@ -404,9 +412,20 @@
     <Error Condition="!Exists('$(NETSdkWasmSourceRoot)\Sdk\Sdk.props')"
            Text="WebAssembly SDK content is missing: '$(NETSdkWasmSourceRoot)\Sdk\Sdk.props' was not found. The Microsoft.NET.Sdk.WebAssembly.Tasks outer build must complete before PublishNetSdks." />
 
-    <Copy SourceFiles="@(NETSdksContent)"
-          DestinationFiles="@(NETSdksContent->'$(OutputPath)%(DeploymentSubpath)\%(RecursiveDir)%(Filename)%(Extension)')"
+    <ItemGroup>
+      <_NETSdksRuntimeConfig Include="@(NETSdksContent)"
+                             Condition="'%(Extension)' == '.json' and $([System.String]::new('%(Filename)').EndsWith('.runtimeconfig')) and !$([System.String]::new('%(Filename)').StartsWith('testhost-'))" />
+      <_NETSdksCopyFile Include="@(NETSdksContent)" Exclude="@(_NETSdksRuntimeConfig)" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_NETSdksCopyFile)"
+          DestinationFiles="@(_NETSdksCopyFile->'$(OutputPath)%(DeploymentSubpath)\%(RecursiveDir)%(Filename)%(Extension)')"
           SkipUnchangedFiles="true"/>
+    <UpdateRuntimeConfig RuntimeConfigPaths="@(_NETSdksRuntimeConfig)"
+                         DestinationPaths="@(_NETSdksRuntimeConfig->'$(OutputPath)%(DeploymentSubpath)\%(RecursiveDir)%(Filename)%(Extension)')"
+                         HostConfigurationOptions="@(_LegacyWindowsRuntimeOption)"
+                         MicrosoftNetCoreAppVersion="$(MicrosoftNETCoreAppRuntimePackageVersion)"
+                         MicrosoftAspNetCoreAppVersion="$(MicrosoftAspNetCoreAppRuntimePackageVersion)"
+                         Condition="'@(_NETSdksRuntimeConfig)' != ''" />
   </Target>
 
   <Target Name="PublishTestCli">
@@ -448,6 +467,7 @@
          publishing. -->
     <UpdateRuntimeConfig RuntimeConfigPaths="@(_TestCliRuntimeConfig)"
                          DestinationPaths="@(_TestCliRuntimeConfig->'$(OutputPath)%(RecursiveDir)%(Filename)%(Extension)')"
+                         HostConfigurationOptions="@(_LegacyWindowsRuntimeOption)"
                          MicrosoftNetCoreAppVersion="$(MicrosoftNETCoreAppRuntimePackageVersion)"
                          MicrosoftAspNetCoreAppVersion="$(MicrosoftAspNetCoreAppRuntimePackageVersion)"
                          Condition="'@(_TestCliRuntimeConfig)' != ''" />
@@ -551,6 +571,7 @@
 
     <UpdateRuntimeConfig RuntimeConfigPaths="$(OutputPath)$(TargetName).runtimeconfig.json"
                          DestinationPaths="$(OutputPath)%(BundledTools.Identity).runtimeconfig.json"
+                         HostConfigurationOptions="@(_LegacyWindowsRuntimeOption)"
                          MicrosoftNetCoreAppVersion="$(MicrosoftNETCoreAppRuntimePackageVersion)"
                          MicrosoftAspNetCoreAppVersion="$(MicrosoftAspNetCoreAppRuntimePackageVersion)" />
 
@@ -587,6 +608,7 @@
                                  AssetPath="tool_fsc.dll" />
     <UpdateRuntimeConfig RuntimeConfigPaths="$(FSharpPublishDirectory)tool_fsc.runtimeconfig.json"
                          DestinationPaths="$(FSharpDirectory)/%(_FSharpTool.Identity).runtimeconfig.json"
+                         HostConfigurationOptions="@(_LegacyWindowsRuntimeOption)"
                          MicrosoftNetCoreAppVersion="$(MicrosoftNETCoreAppRuntimePackageVersion)"
                          MicrosoftAspNetCoreAppVersion="$(MicrosoftAspNetCoreAppRuntimePackageVersion)" />
   </Target>
@@ -707,11 +729,23 @@
                                         $([MSBuild]::ValueOrDefault('%(FullPath)', '').Contains('BuildHost'))" />
     </ItemGroup>
 
-    <Copy SourceFiles="@(_DotnetWatchInputFile)"
-          DestinationFiles="@(_DotnetWatchInputFile->'$(OutputPath)\DotnetTools\dotnet-watch\$(Version)\tools\$(SdkTargetFramework)\any\%(RecursiveDir)%(Filename)%(Extension)')"
+    <ItemGroup>
+      <_DotnetWatchRuntimeConfig Include="@(_DotnetWatchInputFile)"
+                                 Condition="'%(Extension)' == '.json' and $([System.String]::new('%(Filename)').EndsWith('.runtimeconfig')) and !$([System.String]::new('%(Filename)').StartsWith('testhost-'))" />
+      <_DotnetWatchCopyFile Include="@(_DotnetWatchInputFile)" Exclude="@(_DotnetWatchRuntimeConfig)" />
+      <FileWrites Include="@(_DotnetWatchRuntimeConfig->'$(OutputPath)\DotnetTools\dotnet-watch\$(Version)\tools\$(SdkTargetFramework)\any\%(RecursiveDir)%(Filename)%(Extension)')" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_DotnetWatchCopyFile)"
+          DestinationFiles="@(_DotnetWatchCopyFile->'$(OutputPath)\DotnetTools\dotnet-watch\$(Version)\tools\$(SdkTargetFramework)\any\%(RecursiveDir)%(Filename)%(Extension)')"
           SkipUnchangedFiles="true">
       <Output TaskParameter="CopiedFiles" ItemName="FileWrites" />
     </Copy>
+    <UpdateRuntimeConfig RuntimeConfigPaths="@(_DotnetWatchRuntimeConfig)"
+                         DestinationPaths="@(_DotnetWatchRuntimeConfig->'$(OutputPath)\DotnetTools\dotnet-watch\$(Version)\tools\$(SdkTargetFramework)\any\%(RecursiveDir)%(Filename)%(Extension)')"
+                         HostConfigurationOptions="@(_LegacyWindowsRuntimeOption)"
+                         MicrosoftNetCoreAppVersion="$(MicrosoftNETCoreAppRuntimePackageVersion)"
+                         MicrosoftAspNetCoreAppVersion="$(MicrosoftAspNetCoreAppRuntimePackageVersion)"
+                         Condition="'@(_DotnetWatchRuntimeConfig)' != ''" />
   </Target>
 
   <Target Name="CopyKnownWorkloadManifestFile">
@@ -864,7 +898,14 @@
   <!-- Keep RetargetTools as a repair pass without an incremental stamp. Other targets
        can add runtime config files or legacy 15.0 files after a previous run. -->
   <Target Name="RetargetTools">
+    <UpdateRuntimeConfig RuntimeConfigPaths="@(_LayoutPackageRuntimeConfig)"
+                         DestinationPaths="@(_LayoutPackageRuntimeConfig->'$(OutputPath)%(TargetPath)')"
+                         HostConfigurationOptions="@(_LegacyWindowsRuntimeOption)"
+                         MicrosoftNetCoreAppVersion="$(MicrosoftNETCoreAppRuntimePackageVersion)"
+                         MicrosoftAspNetCoreAppVersion="$(MicrosoftAspNetCoreAppRuntimePackageVersion)"
+                         Condition="'@(_LayoutPackageRuntimeConfig)' != ''" />
     <ItemGroup>
+      <FileWrites Include="@(_LayoutPackageRuntimeConfig->'$(OutputPath)%(TargetPath)')" />
       <!-- Exclude testhost from retargeting: https://github.com/dotnet/sdk/issues/24769 -->
       <ToolRuntimeConfigPath Include="$(OutputPath)**\*.runtimeconfig.json" Exclude="$(OutputPath)**\testhost-*.runtimeconfig.json" />
     </ItemGroup>
@@ -872,6 +913,7 @@
     <!-- Update runtimeconfig files for tools in the SDK to pin the shared frameworks to the version redistributed. -->
     <UpdateRuntimeConfig
       RuntimeConfigPaths="@(ToolRuntimeConfigPath)"
+      HostConfigurationOptions="@(_LegacyWindowsRuntimeOption)"
       MicrosoftNetCoreAppVersion="$(MicrosoftNETCoreAppRuntimePackageVersion)"
       MicrosoftAspNetCoreAppVersion="$(MicrosoftAspNetCoreAppRuntimePackageVersion)" />
 

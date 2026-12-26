@@ -129,6 +129,13 @@ internal static class VisualStudioWorkloads
         InstalledWorkloadsCollection installedWorkloads,
         SdkFeatureBand? sdkFeatureBand = null)
     {
+        // Pre-NT5 Windows has no Global named-object namespace, and cannot host
+        // the Visual Studio versions enumerated by this setup API.
+        if (!OperatingSystem.IsWindowsVersionAtLeast(5))
+        {
+            return;
+        }
+
         // Use a named mutex to serialize cross-process access to the VS Setup Configuration COM API.
         // The API has a known concurrency bug that causes failures (exit code 57005/0xDEAD) when
         // multiple processes enumerate VS instances simultaneously.

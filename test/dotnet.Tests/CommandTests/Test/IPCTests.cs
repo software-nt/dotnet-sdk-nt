@@ -14,6 +14,43 @@ public class IPCTests
     public TestContext TestContext { get; set; } = null!;
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task CancelPendingConnection_CompletesWithTheRequestedToken(bool cancelBeforeWait)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        using var cancellation = new CancellationTokenSource();
+        string pipeName = NamedPipeServer.GetPipeName(Guid.NewGuid().ToString("N"));
+        var server = new NamedPipeServer(
+            pipeName, (_, _) => throw new InvalidOperationException("No client should connect."),
+            1, cancellation.Token, skipUnknownMessages: false);
+        try
+        {
+            if (cancelBeforeWait)
+            {
+                cancellation.Cancel();
+            }
+
+            Task connection = server.WaitConnectionAsync(cancellation.Token);
+            if (!cancelBeforeWait)
+            {
+                connection.IsCompleted.Should().BeFalse();
+                cancellation.Cancel();
+            }
+
+            Func<Task> wait = () => connection.WaitAsync(timeout.Token);
+            var exception = await wait.Should().ThrowAsync<OperationCanceledException>();
+            exception.Which.CancellationToken.Should().Be(cancellation.Token);
+            server.WasConnected.Should().BeFalse();
+        }
+        finally
+        {
+            server.Dispose();
+        }
+    }
+
+    [TestMethod]
     public async Task ControlClientDisconnectWhileWaiting_DoesNotFailServerDisposal()
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CancellationToken);

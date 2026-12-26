@@ -15,8 +15,8 @@ namespace Microsoft.CoreSdkTasks.Tests;
 [DoNotParallelize]
 public class SdkJsonLayoutTests : SdkTest
 {
-    private const string Targets = "_PublishRoslynFiles;PublishDotnetFormat;PublishTestCli;GenerateCliRuntimeConfigurationFiles;" +
-        "MakeFscRunnableAndMoveToPublishDir;RemoveFscFilesAfterPublish;RetargetTools;RemoveResourcesFromDotnetDeps";
+    private const string Targets = "_ValidateLegacyWindowsSdk;_PublishRoslynFiles;PublishDotnetFormat;PublishTestCli;GenerateCliRuntimeConfigurationFiles;" +
+        "MakeFscRunnableAndMoveToPublishDir;RemoveFscFilesAfterPublish;PublishNetSdks;PublishDotnetWatchToRedist;RetargetTools;RemoveResourcesFromDotnetDeps";
 
     private const string RuntimeConfig = """
         {
@@ -232,6 +232,130 @@ public class SdkJsonLayoutTests : SdkTest
         File.ReadAllText(project.Output("FSharp", "payload.dll")).Should().Be("payload");
     }
 
+    [TestMethod]
+    [DataRow("", "stock")]
+    [DataRow("win_nt4", "selected")]
+    [DataRow("win_nt5", "selected")]
+    [DataRow("win_95", "selected")]
+    public void LegacyProfilePublishesTheSelectedRoslynToolset(string profile, string expected)
+    {
+        JsonProject project = CreateProject();
+        string selected = Path.Combine(project.Root, "selected-roslyn");
+        Write(Path.Combine(selected, "bincore", "csc.dll"), "selected");
+        Write(Path.Combine(selected, "bincore", "csc.runtimeconfig.json"), RuntimeConfig);
+        Write(Path.Combine(project.Root, "packages", "microsoft.net.compilers.toolset", "1.0.0", "tasks", "netcore", "bincore", "csc.dll"), "stock");
+        project.Build(new()
+        {
+            ["LegacyWindowsHost"] = profile,
+            ["LegacyWindowsRoslynToolsetPath"] = selected
+        });
+        File.ReadAllText(project.Output("Roslyn", "bincore", "csc.dll")).Should().Be(expected);
+    }
+
+    [TestMethod]
+    [DataRow(false, "")]
+    [DataRow(true, "win_nt5")]
+    [DataRow(true, "win_nt4")]
+    [DataRow(true, "win_95")]
+    public void LegacyProfileIsOptInAndFinalizesAllToolConfigsWithoutWarmRewrites(bool enabled, string profile)
+    {
+        JsonProject project = CreateProject();
+        var properties = new Dictionary<string, string>();
+        if (enabled)
+        {
+            properties["LegacyWindowsHost"] = profile;
+        }
+        var options = new Dictionary<string, bool>
+        {
+            ["System.Runtime.UseLegacyWindowsCompatibility"] = true,
+            ["System.Globalization.PredefinedCulturesOnly"] = false,
+            ["Microsoft.Build.EnableLegacyWindows"] = true
+        };
+        if (profile == "win_95")
+        {
+            options.Add("System.Diagnostics.Process.UseToolhelpSnapshot", true);
+            options.Add("System.Threading.ThreadPool.UseWindowsThreadPool", false);
+        }
+        var inputs = project.EvaluateProfile(properties);
+        if (enabled)
+        {
+            inputs.Aot.Should().Be("false");
+            inputs.Options.Should().BeEquivalentTo(options.ToDictionary(pair => pair.Key, pair => pair.Value.ToString().ToLowerInvariant()));
+        }
+        else
+        {
+            inputs.Aot.Should().BeEmpty();
+            inputs.Options.Should().BeEmpty();
+        }
+        byte[] rawFSharp = File.ReadAllBytes(project.FSharpInput("tool_fsc.runtimeconfig.json"));
+        byte[] rawPackage = File.ReadAllBytes(project.PackageRuntimeConfigInput);
+        project.Build(properties);
+        string[] configs = project.JsonFiles.Where(path => path.EndsWith(".runtimeconfig.json", StringComparison.Ordinal)
+            && !Path.GetFileName(path).StartsWith("testhost-", StringComparison.Ordinal)).ToArray();
+        configs.Should().HaveCount(14);
+        foreach (string path in configs)
+        {
+            JsonNode config = ReadJson(path);
+            foreach ((string key, bool value) in options)
+            {
+                JsonNode? actual = config["runtimeOptions"]?["configProperties"]?[key];
+                if (enabled)
+                {
+                    Assert.IsNotNull(actual, path + "/" + key);
+                    actual.GetValue<bool>().Should().Be(value);
+                }
+                else
+                {
+                    actual.Should().BeNull(path + "/" + key);
+                }
+            }
+            config["runtimeOptions"]?["configProperties"]?["Custom.Property"]?.GetValue<string>().Should().Be("preserved");
+        }
+        File.ReadAllBytes(project.Output("testhost-latest.runtimeconfig.json"))
+            .Should().Equal(File.ReadAllBytes(project.TestHostInput));
+        Dictionary<string, DateTime> timestamps = Snapshot(project.JsonFiles);
+        project.Build(properties);
+        AssertTimestamps(timestamps);
+        File.ReadAllBytes(project.FSharpInput("tool_fsc.runtimeconfig.json")).Should().Equal(rawFSharp);
+        File.ReadAllBytes(project.PackageRuntimeConfigInput).Should().Equal(rawPackage);
+        if (enabled)
+        {
+            Dictionary<string, byte[]> configured = Contents(configs);
+            // Model the SDK generator replacing redist's source after profile inputs change.
+            project.PrepareOutput(project.OutputDirectory);
+            project.Build();
+            foreach (string path in configs)
+            {
+                foreach (string key in options.Keys)
+                {
+                    ReadJson(path)["runtimeOptions"]?["configProperties"]?[key].Should().BeNull(path + "/" + key);
+                }
+            }
+            project.Build(properties);
+            AssertContents(configured);
+        }
+    }
+
+    [TestMethod]
+    [DataRow("win_98", "windows", "x86", "false")]
+    [DataRow("win_95", "windows", "x64", "false")]
+    [DataRow("win_nt6", "windows", "x86", "false")]
+    [DataRow("win_nt5", "windows", "x64", "false")]
+    [DataRow("win_nt5", "linux", "x86", "false")]
+    [DataRow("win_nt5", "windows", "x86", "true")]
+    public void LegacyProfileRejectsUnqualifiedSdkConfigurations(string profile, string os, string architecture, string aot)
+    {
+        JsonProject project = CreateProject();
+        project.Build(new Dictionary<string, string>
+        {
+            ["LegacyWindowsHost"] = profile,
+            ["TargetOS"] = os,
+            ["TargetArchitecture"] = architecture,
+            ["_ShouldPublishDotnetAot"] = aot
+        }, success: false);
+        File.Exists(project.Output("dotnet.runtimeconfig.json")).Should().BeFalse();
+    }
+
     private JsonProject CreateProject() =>
         new(TestAssetsManager.CreateTestDirectory(identifier: Guid.NewGuid().ToString("N")).Path);
 
@@ -288,12 +412,24 @@ public class SdkJsonLayoutTests : SdkTest
             string packages = Path.Combine(root, "packages");
             string roslyn = Path.Combine(packages, "microsoft.net.compilers.toolset", "1.0.0", "tasks", "netcore", "bincore");
             string testCli = Path.Combine(packages, "microsoft.testplatform.cli", "1.0.0", "contentFiles", "any", "net10.0");
+            PackageRuntimeConfigInput = Write(Path.Combine(packages, "nuget.build.tasks.console", "1.0.0",
+                "contentFiles", "any", "net10.0", "NuGet.Build.Tasks.Console.runtimeconfig.json"), RuntimeConfig);
             string format = Path.Combine(root, "bin", "dotnet-format", "Debug", "test-framework");
             Write(Path.Combine(roslyn, "csc.runtimeconfig.json"), RuntimeConfig);
             Write(Path.Combine(testCli, "vstest.console.dll"), "synthetic");
             Write(Path.Combine(testCli, "vstest.console.runtimeconfig.json"), RuntimeConfig);
             Write(Path.Combine(format, "BuildHost-netcore", "BuildHost.runtimeconfig.json"), RuntimeConfig);
             TestHostInput = Write(Path.Combine(testCli, "testhost-latest.runtimeconfig.json"), RuntimeConfig);
+            Write(Path.Combine(root, "bin", "dotnet-watch", "Debug", "test-framework", "dotnet-watch.runtimeconfig.json"), RuntimeConfig);
+            foreach (string sdk in new[] { "Razor", "StaticWebAssets", "BlazorWebAssembly", "WebAssembly" })
+            {
+                string sdkRoot = Path.Combine(root, "bin", "Debug", "Sdks", "Microsoft.NET.Sdk." + sdk);
+                Write(Path.Combine(sdkRoot, "Sdk", "Sdk.props"), "<Project />");
+                if (sdk != "WebAssembly")
+                {
+                    Write(Path.Combine(sdkRoot, "tools", sdk + ".runtimeconfig.json"), RuntimeConfig);
+                }
+            }
             Write(FSharpInput("tool_fsc.dll"), "synthetic");
             Write(FSharpInput("tool_fsc.pdb"), "symbols");
             Write(FSharpInput("payload.dll"), "payload");
@@ -311,6 +447,8 @@ public class SdkJsonLayoutTests : SdkTest
             string source = LayoutFiles.GetPath("GenerateLayout.targets",
                 Path.Combine("src", "Layout", "redist", "targets", "GenerateLayout.targets"));
             File.Copy(source, Path.Combine(root, "GenerateLayout.targets"));
+            File.Copy(LayoutFiles.GetPath("LegacyWindows.props", Path.Combine("src", "Layout", "LegacyWindows.props")),
+                Path.Combine(root, "LegacyWindows.props"));
             _project = Write(Path.Combine(root, "json-layout.proj"), $$"""
                 <Project>
                   {{usingTasks}}
@@ -322,13 +460,28 @@ public class SdkJsonLayoutTests : SdkTest
                     <Configuration>Debug</Configuration>
                     <NetCurrent>test-framework</NetCurrent>
                     <TargetName>redist</TargetName>
+                    <RepoRoot>{{Escape(root + Path.DirectorySeparatorChar)}}</RepoRoot>
+                    <SdkTargetFramework>test-framework</SdkTargetFramework>
+                    <Version>test-version</Version>
                     <OSName>win</OSName>
+                    <TargetOS>windows</TargetOS>
+                    <TargetArchitecture>x86</TargetArchitecture>
                     <MicrosoftNetCompilersToolsetVersion>1.0.0</MicrosoftNetCompilersToolsetVersion>
                     <MicrosoftTestPlatformCLIPackageVersion>1.0.0</MicrosoftTestPlatformCLIPackageVersion>
                     <MicrosoftNETCoreAppRuntimePackageVersion>9.0.0</MicrosoftNETCoreAppRuntimePackageVersion>
                     <MicrosoftAspNetCoreAppRuntimePackageVersion>8.0.0</MicrosoftAspNetCoreAppRuntimePackageVersion>
                   </PropertyGroup>
+                  <ItemGroup>
+                    <None Include="{{Escape(PackageRuntimeConfigInput)}}" NuGetPackageId="NuGet.Build.Tasks.Console"
+                          TargetPath="NuGet.Build.Tasks.Console.runtimeconfig.json" CopyToOutputDirectory="PreserveNewest" />
+                  </ItemGroup>
+                  <Import Project="LegacyWindows.props" />
                   <Import Project="GenerateLayout.targets" />
+                  <!-- Model already-built SDK/tool inputs; exercise the real copy/finalization targets. -->
+                  <Target Name="PublishNETAnalyzers" />
+                  <Target Name="PublishBlazorWasmTools" />
+                  <Target Name="PublishStaticWebAssetsTools" />
+                  <Target Name="PublishRazorSdkTools" />
                 </Project>
                 """);
             Write(Path.Combine(root, "tools", "tool_fsc.csproj"), $$"""
@@ -348,6 +501,7 @@ public class SdkJsonLayoutTests : SdkTest
 
         public string Root { get; }
         public string TestHostInput { get; }
+        public string PackageRuntimeConfigInput { get; }
         public string OutputDirectory => Path.Combine(Root, "out");
         public string[] JsonFiles => Directory.GetFiles(OutputDirectory, "*.json", SearchOption.AllDirectories);
         public string Output(params string[] parts) => Path.Combine([OutputDirectory, .. parts]);
@@ -376,6 +530,14 @@ public class SdkJsonLayoutTests : SdkTest
 
         public void EditDepsInput(bool changed) =>
             Write(Output("redist.deps.json"), changed ? _originalDeps.Replace("preserved", "edited") : _originalDeps);
+
+        public (string Aot, Dictionary<string, string> Options) EvaluateProfile(Dictionary<string, string> properties)
+        {
+            using var collection = new ProjectCollection(properties);
+            Project project = collection.LoadProject(_project);
+            return (project.GetPropertyValue("_ShouldPublishDotnetAot"),
+                project.GetItems("RuntimeHostConfigurationOption").ToDictionary(item => item.EvaluatedInclude, item => item.GetMetadataValue("Value")));
+        }
 
         public void Build(Dictionary<string, string>? properties = null, bool success = true)
         {

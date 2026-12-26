@@ -177,6 +177,57 @@ the CLI, tasks, resolvers, specialized SDKs, workloads, tools, templates, and an
 Its `Bundled*.targets` files declare what ships, while `Generate*.targets` files control
 layout and packaging. This is composition, not the normal home for product behavior.
 
+The private [legacy Windows profile](../../documentation/project-docs/legacy-windows-sdk.md)
+adds an optional separate portable layout through
+[`GenerateLegacyWindowsSdkLayout.targets`](../../src/Layout/redist/targets/GenerateLegacyWindowsSdkLayout.targets).
+It consumes explicit published runtime/host outputs and source-built MSBuild/Roslyn,
+while retaining the normal SDK runtime/host layout and apphost producer. Ownership of
+those components stays in their source repositories; composition does not build or
+port them. The opt-in `GenerateLegacyWindowsSdkArchive` target consumes that
+composition inventory to publish a separate exact-file ZIP and checksum; it does
+not redirect ordinary SDK packaging. Optional runtime-pack composition validates
+a source NuGet package against those producer outputs and bundles it under `packs`.
+A separate SDK props copy imports `LegacyWindowsRuntimePack.targets` to select that
+pack for current-band self-contained and single-file CoreCLR projects. Its
+`LegacyWindowsTarget` selection is separate from the SDK tool host; generated
+target-pack items select the private version by profile/RID, and missing assets
+fail explicitly. The planner preserves the ordinary modern apphost and adjacent
+profile aliases. An input cache invalidates owned apphost intermediates when a
+target change would otherwise be hidden by equal timestamps. Current packaged
+qualification is x86. Optional `LegacyWindowsApplicationTarget` items supply
+independently validated apphost/runtime-pack bundles. The pack-config task emits
+content-hashed extraction paths and a profile/version catalog; the layout planner
+validates each bundle against its producer and selected PE baseline before adding
+aliases and pack files. SDK tool-host selection and its runtime stay unchanged.
+NT6 bundles use native dynamic loading and omit pre-Vista workers; x64 and wider
+VM qualification remain separate work.
+Legacy apps receive OS-aware runtime defaults before the runtimeconfig input
+cache, preserving explicit properties/items. AOT and unrelated framework/RID
+workflows retain their own selection. For `win_95`, the private pack is required: the props identify the selected host
+profile, and its targets also copy the app-local XMM helper to framework-dependent
+apphost build/publish output. Its targets default to local compilation while
+retaining explicit `UseSharedCompilation` settings. The CLI's
+[`build-server provider`](../../src/Cli/dotnet/BuildServer/BuildServerProvider.cs)
+does not enumerate unsupported servers on an actual Win9x OS; NT discovery stays
+unchanged. The composer places that same helper beside native SDK launchers and
+apphost templates; native implementation stays in runtime. A
+framework-dependent bundle retains the normal shared-framework version while
+selecting the private runtime pack. For self-contained managed bundles, the profile
+uses the ported dynamic apphost and retains matching private native assets outside
+the bundle; compression and native extraction require a future embedded-host port.
+Custom hosts and ordinary SDK metadata retain their selection. An optional
+source-built, profiled ILLink package is validated and copied unchanged into
+`library-packs`; the ordinary SDK offline-cache targets supply that restore source,
+and the private current-band defaults select the package version. Explicit optional ASP.NET Core
+layout/version inputs supply watch's shared-framework dependency. The
+[`composition planner`](../../src/Tasks/sdk-tasks/GetLegacyWindowsSdkLayout.cs)
+validates its x86 identity, band, minimum dependency versions and tool requirements
+before copying it unchanged; native IIS and server behavior need separate target
+qualification.
+An explicit optional `LegacyWindowsNuGetCommonPath` selects an identity-matched
+source-built NuGet.Common for the CoreCLR SDK, retaining the desktop assembly.
+The folder fallback stays in NuGet.Client; this planner only composes its output.
+
 ## Primary Build Flow
 
 1. The native host selects an SDK. The managed CLI starts in
